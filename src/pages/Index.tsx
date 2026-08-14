@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from "react";
-import { DesktopHeader } from "@/components/DesktopHeader";
 import { DropZone } from "@/components/DropZone";
 import { FileList } from "@/components/FileList";
 import { PresetSelector } from "@/components/PresetSelector";
@@ -52,7 +51,6 @@ const Index = () => {
   const handleUpdatePresets = (updatedList: ImagePreset[]) => {
     setPresets(updatedList);
     savePresetsToStorage(updatedList);
-    // Ensure selected preset is still valid
     if (!updatedList.some((p) => p.id === selectedPresetId) && updatedList.length > 0) {
       setSelectedPresetId(updatedList[0].id);
     }
@@ -179,40 +177,24 @@ const Index = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-100/70 text-slate-900 flex flex-col font-sans antialiased">
-      {/* Desktop Header Frame */}
-      <DesktopHeader
-        fileCount={files.length}
-        onClearAll={handleClearAll}
-        onOpenFolderClick={() => {
-          const input = document.createElement("input");
-          input.type = "file";
-          input.multiple = true;
-          input.accept = "image/jpeg,image/png,image/webp,image/jpg";
-          input.onchange = (e: any) => {
-            if (e.target.files) handleFilesAdded(e.target.files);
-          };
-          input.click();
-        }}
-      />
-
+    <div className="min-h-screen bg-slate-100/70 text-slate-900 flex flex-col justify-center font-sans antialiased">
       {/* Main Canvas */}
-      <main className="flex-1 max-w-5xl w-full mx-auto p-6 space-y-6">
+      <main className="flex-1 max-w-5xl w-full mx-auto p-3 sm:p-4 space-y-3 flex flex-col justify-center">
         {/* Drop Zone & Queue List */}
-        <section className="space-y-3">
+        <section className="space-y-2">
           <DropZone onFilesAdded={handleFilesAdded} fileCount={files.length} />
-          <FileList files={files} onRemoveFile={handleRemoveFile} />
+          <FileList files={files} onRemoveFile={handleRemoveFile} onClearAll={handleClearAll} />
         </section>
 
         {/* Processing Controls */}
-        <section className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+        <section className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs space-y-3">
+          <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
             <div>
-              <h2 className="text-base font-bold text-slate-900 flex items-center space-x-2">
-                <span>Choose processing method</span>
+              <h2 className="text-sm font-bold text-slate-900">
+                Choose processing method
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Select a preset or enter custom dimensions and quality
+              <p className="text-[11px] text-slate-500">
+                Select a preset or customize target dimensions and quality
               </p>
             </div>
 
@@ -221,19 +203,19 @@ const Index = () => {
               onValueChange={(val) => setMethod(val as "presets" | "custom")}
               className="w-auto"
             >
-              <TabsList className="bg-slate-100 p-1 rounded-lg h-9">
+              <TabsList className="bg-slate-100 p-0.5 rounded-lg h-8">
                 <TabsTrigger
                   value="presets"
-                  className="text-xs font-medium px-4 h-7 rounded-md data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-2xs"
+                  className="text-xs font-medium px-3 h-7 rounded-md data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-2xs"
                 >
-                  <ImageIcon className="w-3.5 h-3.5 mr-1.5 text-indigo-600" />
+                  <ImageIcon className="w-3.5 h-3.5 mr-1 text-indigo-600" />
                   Presets
                 </TabsTrigger>
                 <TabsTrigger
                   value="custom"
-                  className="text-xs font-medium px-4 h-7 rounded-md data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-2xs"
+                  className="text-xs font-medium px-3 h-7 rounded-md data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-2xs"
                 >
-                  <SlidersHorizontal className="w-3.5 h-3.5 mr-1.5 text-indigo-600" />
+                  <SlidersHorizontal className="w-3.5 h-3.5 mr-1 text-indigo-600" />
                   Custom
                 </TabsTrigger>
               </TabsList>
@@ -256,7 +238,7 @@ const Index = () => {
           )}
 
           {/* Process Trigger Action Bar */}
-          <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
+          <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
             <div className="text-xs text-slate-500">
               {files.length === 0 ? (
                 <span>Add images above to begin processing</span>
@@ -268,12 +250,12 @@ const Index = () => {
             </div>
 
             <Button
-              size="lg"
+              size="default"
               onClick={handleProcessImages}
               disabled={files.length === 0}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm h-11 px-6 rounded-xl shadow-sm transition-all duration-150 active:scale-[0.98] disabled:opacity-50"
+              className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs h-9 px-5 rounded-lg shadow-2xs transition-all duration-150 active:scale-[0.98] disabled:opacity-50"
             >
-              <Play className="w-4 h-4 mr-2 fill-current" />
+              <Play className="w-3.5 h-3.5 mr-1.5 fill-current" />
               Process Images
             </Button>
           </div>
