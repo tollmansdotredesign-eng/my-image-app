@@ -33,6 +33,31 @@ interface ProcessingModalProps {
   isFinished: boolean;
 }
 
+const sanitizeFilename = (filename: string): string => {
+  return filename
+    .replace(/[/\\?%*:|"<>]/g, "_")
+    .replace(/[\x00-\x1f\x7f]/g, "")
+    .trim();
+};
+
+async function verifyPermission(fileHandle: any, readWrite: boolean): Promise<boolean> {
+  const options: any = {};
+  if (readWrite) {
+    options.mode = "readwrite";
+  }
+  try {
+    if ((await fileHandle.queryPermission(options)) === "granted") {
+      return true;
+    }
+    if ((await fileHandle.requestPermission(options)) === "granted") {
+      return true;
+    }
+  } catch (err) {
+    console.warn("Permission query/request failed:", err);
+  }
+  return false;
+}
+
 export const ProcessingModal: React.FC<ProcessingModalProps> = ({
   isOpen,
   onClose,
@@ -61,78 +86,104 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
     setIsSavingFolder(true);
     setSaveProgressText("Selecting target directory...");
 
-    try {
-      if ('showDirectoryPicker' in window) {
-        let rootDirHandle: any;
-        try {
-          // Open directory picker ONCE for the user to select destination folder
-          rootDirHandle = await (window as any).showDirectoryPicker({
-            mode: 'readwrite',
-          });
-        } catch (dirErr: any) {
-          // User canceled folder selection dialog
-          if (dirErr.name === 'AbortError') {
-            setIsSavingFolder(false);
-            setSaveProgressText("");
-            return;
-          }
-          throw dirErr;
+    let folderSavedSuccessfully = false;
+
+    if ('showDirectoryPicker' in window) {
+      try {
+        // 1. Explicit readwrite mode in showDirectoryPicker
+        const rootDirHandle = await (window as any).showDirectoryPicker({
+          mode: 'readwrite',
+        });
+
+        // 2. Explicit permission verification
+        setSaveProgressText("Verifying write permissions...");
+        const hasPermission = await verifyPermission(rootDirHandle, true);
+        if (!hasPermission) {
+          throw new Error("Write permission denied for selected directory.");
         }
 
-        // Get or create the 'Processed' subfolder handle once
         setSaveProgressText("Creating 'Processed' folder...");
         const processedFolderHandle = await rootDirHandle.getDirectoryHandle('Processed', {
           create: true,
         });
 
-        // Batch write all processed blobs directly into the folder handle without any further prompts
         const total = successfulResults.length;
+        let savedCount = 0;
+        let failCount = 0;
+
+        // 3 & 4. Per-file write loop with sanitization and detailed error logging
         for (let i = 0; i < total; i++) {
           const item = successfulResults[i];
-          setSaveProgressText(`Saving file ${i + 1} of ${total}: ${item.outputName}`);
+          const cleanName = sanitizeFilename(item.outputName) || `processed_image_${i + 1}.${item.format}`;
+          setSaveProgressText(`Saving file ${i + 1} of ${total}: ${cleanName}`);
 
-          const fileHandle = await processedFolderHandle.getFileHandle(item.outputName, {
-            create: true,
-          });
-          const writable = await fileHandle.createWritable();
-          await writable.write(item.blob);
-          await writable.close();
+          try {
+            const fileHandle = await processedFolderHandle.getFileHandle(cleanName, {
+              create: true,
+            });
+            const writable = await fileHandle.createWritable();
+            await writable.write(item.blob);
+            await writable.close();
+            savedCount++;
+          } catch (fileErr) {
+            failCount++;
+            console.error(`Failed to save file "${item.outputName}" (sanitized: "${cleanName}"):`, fileErr);
+          }
         }
 
-        showSuccess(`Saved all ${total} files into "Processed" folder!`);
-        setIsSavingFolder(false);
-        setSaveProgressText("");
-        return;
+        if (savedCount > 0) {
+          folderSavedSuccessfully = true;
+          if (failCount > 0) {
+            showSuccess(`Saved ${savedCount} file(s) into "Processed" folder (${failCount} failed, check console).`);
+          } else {
+            showSuccess(`Saved all ${savedCount} files into "Processed" folder!`);
+          }
+        } else {
+          showError("Could not write any files to the selected folder.");
+        }
+      } catch (dirErr: any) {
+        console.error("Directory picker or folder save error:", dirErr);
+        if (dirErr.name === 'AbortError') {
+          // User deliberately cancelled directory selection
+          setIsSavingFolder(false);
+          setSaveProgressText("");
+          return;
+        }
+        showError(`Folder access failed: ${dirErr?.message || 'Permission denied'}. Falling back to standard browser downloads.`);
       }
+    }
 
-      // Fallback for browsers lacking Native File System Access API
-      setSaveProgressText("Saving batch files...");
+    // 5. Graceful fallback if showDirectoryPicker is unavailable, denied, or failed
+    if (!folderSavedSuccessfully) {
+      setSaveProgressText("Triggering browser downloads...");
       const total = successfulResults.length;
       for (let i = 0; i < total; i++) {
         const item = successfulResults[i];
-        const a = document.createElement("a");
-        a.href = item.downloadUrl;
-        a.download = item.outputName;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        await new Promise((res) => setTimeout(res, 120));
+        const cleanName = sanitizeFilename(item.outputName) || `processed_image_${i + 1}.${item.format}`;
+        try {
+          const a = document.createElement("a");
+          a.href = item.downloadUrl;
+          a.download = cleanName;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          await new Promise((res) => setTimeout(res, 150));
+        } catch (downloadErr) {
+          console.error(`Download fallback failed for ${cleanName}:`, downloadErr);
+        }
       }
-
-      showSuccess(`Saved ${total} individual image files.`);
-    } catch (err: any) {
-      console.error("Export error:", err);
-      showError("Failed to save files to the destination folder.");
-    } finally {
-      setIsSavingFolder(false);
-      setSaveProgressText("");
+      showSuccess(`Triggered download for ${total} image file(s).`);
     }
+
+    setIsSavingFolder(false);
+    setSaveProgressText("");
   };
 
   const handleDownloadSingle = (item: ProcessedResult) => {
+    const cleanName = sanitizeFilename(item.outputName) || `processed_image.${item.format}`;
     const a = document.createElement("a");
     a.href = item.downloadUrl;
-    a.download = item.outputName;
+    a.download = cleanName;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
