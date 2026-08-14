@@ -1,13 +1,13 @@
 import React from "react";
 import { ImagePreset } from "@/types/image";
-import { Check, Sliders, Monitor, Presentation, BookOpen, Square, HelpCircle } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Check, Sliders, Monitor, Presentation, BookOpen, Square, Settings2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
 interface PresetSelectorProps {
   presets: ImagePreset[];
   selectedPresetId: string;
   onSelectPreset: (presetId: string) => void;
+  onOpenManagePresets: () => void;
 }
 
 const getPresetIcon = (id: string) => {
@@ -29,11 +29,30 @@ export const PresetSelector: React.FC<PresetSelectorProps> = ({
   presets,
   selectedPresetId,
   onSelectPreset,
+  onOpenManagePresets,
 }) => {
   const activePreset = presets.find((p) => p.id === selectedPresetId) || presets[0];
 
   return (
     <div className="space-y-4">
+      {/* Top action row */}
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold text-slate-700 uppercase tracking-wider">
+          Available Presets ({presets.length})
+        </span>
+
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={onOpenManagePresets}
+          className="bg-white hover:bg-slate-50 text-slate-700 border-slate-200 text-xs h-8 px-3 font-medium shadow-2xs"
+        >
+          <Settings2 className="w-3.5 h-3.5 mr-1.5 text-indigo-600" />
+          Manage Presets
+        </Button>
+      </div>
+
+      {/* Grid of presets */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         {presets.map((preset) => {
           const isSelected = preset.id === selectedPresetId;
@@ -65,7 +84,7 @@ export const PresetSelector: React.FC<PresetSelectorProps> = ({
                 </div>
 
                 <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed mb-3">
-                  {preset.description}
+                  {preset.description || "Custom configured preset"}
                 </p>
               </div>
 
@@ -84,39 +103,27 @@ export const PresetSelector: React.FC<PresetSelectorProps> = ({
 
       {/* Preset Details Summary Card */}
       {activePreset && (
-        <div className="bg-slate-50 rounded-lg p-3.5 border border-slate-200/80 text-xs flex flex-wrap items-center justify-between gap-3 text-slate-700">
-          <div className="flex items-center space-x-4">
-            <span className="font-medium text-slate-900">Active Preset Settings:</span>
+        <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200/80 text-xs flex flex-wrap items-center justify-between gap-3 text-slate-700">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="font-semibold text-slate-900">{activePreset.name} Summary:</span>
             <span className="text-slate-600">
-              Dimensions: <strong className="font-mono">{activePreset.maxWidth} × {activePreset.maxHeight} px</strong>
+              Max dimensions: <strong className="font-mono">{activePreset.maxWidth} × {activePreset.maxHeight} px</strong>
             </span>
             <span className="text-slate-600">
               Mode: <strong className="capitalize">{activePreset.mode}</strong>
             </span>
             <span className="text-slate-600">
-              Quality: <strong className="font-mono">{activePreset.quality}%</strong>
-            </span>
-            <span className="text-slate-600">
               Format: <strong className="uppercase font-mono">{activePreset.format}</strong>
             </span>
+            <span className="text-slate-600">
+              Quality: <strong className="font-mono">{activePreset.qualityMode === 'auto' ? 'Auto' : `${activePreset.quality}%`}</strong>
+            </span>
+            {activePreset.maxFileSizeEnabled && (
+              <span className="text-slate-600">
+                Max file size: <strong className="font-mono">{activePreset.maxFileSizeValue} {activePreset.maxFileSizeUnit}</strong>
+              </span>
+            )}
           </div>
-
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <div className="flex items-center space-x-1 text-slate-400 hover:text-slate-600 cursor-help text-[11px]">
-                  <HelpCircle className="w-3.5 h-3.5" />
-                  <span>How mode works</span>
-                </div>
-              </TooltipTrigger>
-              <TooltipContent className="max-w-xs text-xs p-3">
-                <p className="font-semibold mb-1">{activePreset.mode.toUpperCase()} Mode:</p>
-                {activePreset.mode === 'resize' && "Shrinks large images while preserving full image aspect ratio. Never crops or distorts."}
-                {activePreset.mode === 'fit' && "Fits entire image inside target box with padding if required."}
-                {activePreset.mode === 'crop' && "Crops center of image to perfectly fill exact dimensions."}
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
         </div>
       )}
     </div>

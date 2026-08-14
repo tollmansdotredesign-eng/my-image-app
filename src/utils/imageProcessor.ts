@@ -71,12 +71,10 @@ export const calculateTargetDimensions = (
       h = origHeight;
     }
   } else if (mode === 'fit') {
-    // Fit entire image inside target box, preserving aspect ratio
     const ratio = Math.min(targetWidth / origWidth, targetHeight / origHeight);
     w = Math.round(origWidth * ratio);
     h = Math.round(origHeight * ratio);
   } else if (mode === 'crop') {
-    // Crop center to fill target dimensions
     w = targetWidth;
     h = targetHeight;
     const targetAspect = targetWidth / targetHeight;
@@ -104,7 +102,7 @@ export const processSingleImage = async (
     const img = new Image();
     img.crossOrigin = "anonymous";
 
-    img.onload = () => {
+    img.onload = async () => {
       try {
         const origWidth = img.naturalWidth;
         const origHeight = img.naturalHeight;
@@ -130,7 +128,6 @@ export const processSingleImage = async (
           throw new Error("Could not initialize 2D canvas context");
         }
 
-        // Fill white background for JPEGs if source has transparency
         if (settings.format === "jpeg") {
           ctx.fillStyle = "#FFFFFF";
           ctx.fillRect(0, 0, width, height);
@@ -138,7 +135,6 @@ export const processSingleImage = async (
 
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = "high";
-
         ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, width, height);
 
         const mimeType = settings.format === "webp" 
@@ -147,37 +143,81 @@ export const processSingleImage = async (
           ? "image/png" 
           : "image/jpeg";
 
-        const qualityFraction = settings.quality / 100;
         const outputName = getOutputFilename(item.name, settings.format);
 
-        canvas.toBlob(
-          (blob) => {
-            if (!blob) {
-              reject(new Error(`Failed to generate output image blob for ${item.name}`));
-              return;
+        // Function to render blob at a given quality (0.01 - 1.0)
+        const renderAtQuality = (q: number): Promise<Blob> => {
+          return new Promise((res, rej) => {
+            canvas.toBlob(
+              (b) => (b ? res(b) : rej(new Error("Canvas blob error"))),
+              mimeType,
+              q
+            );
+          });
+        };
+
+        let selectedQuality = settings.qualityMode === 'auto' ? 85 : settings.quality;
+        let finalBlob: Blob;
+        let warningMessage: string | undefined;
+
+        // If maximum file size cap in KB is defined, optimize quality automatically
+        if (settings.maxFileSizeKB && settings.maxFileSizeKB > 0 && settings.format !== "png") {
+          const maxBytes = settings.maxFileSizeKB * 1024;
+          
+          let minQ = 0.05;
+          let maxQ = 0.98;
+          let bestBlob: Blob | null = null;
+          let bestQ = 0.85;
+
+          // Binary search for highest quality under file size limit
+          for (let iter = 0; iter < 6; iter++) {
+            const midQ = (minQ + maxQ) / 2;
+            const currentBlob = await renderAtQuality(midQ);
+
+            if (currentBlob.size <= maxBytes) {
+              bestBlob = currentBlob;
+              bestQ = midQ;
+              minQ = midQ; // try higher quality
+            } else {
+              maxQ = midQ; // file too big, lower quality
             }
+          }
 
-            const downloadUrl = URL.createObjectURL(blob);
-            const savings = Math.max(0, Math.round(((item.size - blob.size) / item.size) * 100));
+          if (!bestBlob) {
+            // Lowest quality still exceeds limit
+            bestBlob = await renderAtQuality(0.05);
+            bestQ = 0.05;
+            warningMessage = `File size (${formatBytes(bestBlob.size)}) slightly exceeds target (${settings.maxFileSizeKB} KB) even at maximum compression.`;
+          } else if (bestQ < 0.25) {
+            warningMessage = `Low quality (${Math.round(bestQ * 100)}%) was required to fit under ${settings.maxFileSizeKB} KB.`;
+          }
 
-            resolve({
-              id: item.id,
-              originalName: item.name,
-              outputName,
-              originalSize: item.size,
-              originalDimensions: { width: origWidth, height: origHeight },
-              newSize: blob.size,
-              newDimensions: { width, height },
-              blob,
-              downloadUrl,
-              format: settings.format,
-              savingsPercentage: savings,
-              success: true,
-            });
-          },
-          mimeType,
-          qualityFraction
-        );
+          finalBlob = bestBlob;
+          selectedQuality = Math.round(bestQ * 100);
+        } else {
+          // Normal quality export
+          finalBlob = await renderAtQuality(selectedQuality / 100);
+        }
+
+        const downloadUrl = URL.createObjectURL(finalBlob);
+        const savings = Math.max(0, Math.round(((item.size - finalBlob.size) / item.size) * 100));
+
+        resolve({
+          id: item.id,
+          originalName: item.name,
+          outputName,
+          originalSize: item.size,
+          originalDimensions: { width: origWidth, height: origHeight },
+          newSize: finalBlob.size,
+          newDimensions: { width, height },
+          blob: finalBlob,
+          downloadUrl,
+          format: settings.format,
+          savingsPercentage: savings,
+          qualityUsed: selectedQuality,
+          warning: warningMessage,
+          success: true,
+        });
       } catch (err: any) {
         reject(new Error(err?.message || `Processing failed for ${item.name}`));
       }

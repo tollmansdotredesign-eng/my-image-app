@@ -5,8 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Checkbox } from "@/components/ui/checkbox";
-import { ShieldCheck, Info } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 
 interface CustomSettingsPanelProps {
   settings: ProcessingSettings;
@@ -134,9 +133,6 @@ export const CustomSettingsPanel: React.FC<CustomSettingsPanelProps> = ({
               onValueChange={([val]) => onChange({ ...settings, quality: val })}
               className="py-1"
             />
-            <p className="text-[11px] text-slate-500">
-              80–88% gives ideal visual quality for furniture & catalog photography.
-            </p>
           </div>
         </div>
       </div>

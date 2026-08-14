@@ -1,71 +1,33 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { DesktopHeader } from "@/components/DesktopHeader";
 import { DropZone } from "@/components/DropZone";
 import { FileList } from "@/components/FileList";
 import { PresetSelector } from "@/components/PresetSelector";
 import { CustomSettingsPanel } from "@/components/CustomSettingsPanel";
+import { PresetManagerModal } from "@/components/PresetManagerModal";
 import { ProcessingModal } from "@/components/ProcessingModal";
 import { ImagePreset, ProcessingSettings, FileItem, ProcessedResult } from "@/types/image";
+import { loadStoredPresets, savePresetsToStorage } from "@/utils/presetStorage";
 import { loadImageMetadata, processSingleImage } from "@/utils/imageProcessor";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Play, Image as ImageIcon, SlidersHorizontal } from "lucide-react";
 import { showSuccess, showError } from "@/utils/toast";
 
-const DEFAULT_PRESETS: ImagePreset[] = [
-  {
-    id: "website",
-    name: "Website",
-    description: "Ideal for online storefronts and hero product banners.",
-    maxWidth: 1920,
-    maxHeight: 1920,
-    mode: "resize",
-    format: "webp",
-    quality: 82,
-    isDefault: true,
-  },
-  {
-    id: "presentation",
-    name: "Presentation",
-    description: "Optimized for interior design slide decks and PDF proposals.",
-    maxWidth: 2560,
-    maxHeight: 1440,
-    mode: "resize",
-    format: "jpeg",
-    quality: 88,
-  },
-  {
-    id: "catalog",
-    name: "Catalog",
-    description: "High detail for print-ready product catalogs & lookbooks.",
-    maxWidth: 2400,
-    maxHeight: 2400,
-    mode: "resize",
-    format: "jpeg",
-    quality: 90,
-  },
-  {
-    id: "square",
-    name: "1000 × 1000",
-    description: "Standard square aspect fit for e-commerce grid views.",
-    maxWidth: 1000,
-    maxHeight: 1000,
-    mode: "fit",
-    format: "jpeg",
-    quality: 85,
-  },
-];
-
 const Index = () => {
   const [files, setFiles] = useState<FileItem[]>([]);
   const [method, setMethod] = useState<"presets" | "custom">("presets");
-  const [selectedPresetId, setSelectedPresetId] = useState<string>("website");
+  const [presets, setPresets] = useState<ImagePreset[]>([]);
+  const [selectedPresetId, setSelectedPresetId] = useState<string>("");
+
+  const [isManagePresetsOpen, setIsManagePresetsOpen] = useState(false);
 
   const [customSettings, setCustomSettings] = useState<ProcessingSettings>({
     mode: "resize",
     width: 1920,
     height: 1080,
     format: "jpeg",
+    qualityMode: "manual",
     quality: 85,
     maintainAspectRatio: true,
   });
@@ -77,9 +39,27 @@ const Index = () => {
   const [processedResults, setProcessedResults] = useState<ProcessedResult[]>([]);
   const [isFinished, setIsFinished] = useState(false);
 
+  // Load presets on mount
+  useEffect(() => {
+    const loaded = loadStoredPresets();
+    setPresets(loaded);
+    const defaultPreset = loaded.find((p) => p.isDefault) || loaded[0];
+    if (defaultPreset) {
+      setSelectedPresetId(defaultPreset.id);
+    }
+  }, []);
+
+  const handleUpdatePresets = (updatedList: ImagePreset[]) => {
+    setPresets(updatedList);
+    savePresetsToStorage(updatedList);
+    // Ensure selected preset is still valid
+    if (!updatedList.some((p) => p.id === selectedPresetId) && updatedList.length > 0) {
+      setSelectedPresetId(updatedList[0].id);
+    }
+  };
+
   const handleFilesAdded = async (newFiles: FileList | File[]) => {
     const fileArray = Array.from(newFiles);
-    // Filter valid image types: JPG, JPEG, PNG, WebP
     const validImages = fileArray.filter((file) =>
       /image\/(jpeg|jpg|png|webp)/i.test(file.type) ||
       /\.(jpg|jpeg|png|webp)$/i.test(file.name)
@@ -102,7 +82,6 @@ const Index = () => {
 
     setFiles((prev) => [...prev, ...items]);
 
-    // Read metadata asynchronously
     for (const item of items) {
       try {
         const dims = await loadImageMetadata(item);
@@ -138,18 +117,18 @@ const Index = () => {
       return;
     }
 
-    // Determine current processing settings
     let activeSettings: ProcessingSettings;
     if (method === "presets") {
-      const preset = DEFAULT_PRESETS.find((p) => p.id === selectedPresetId) || DEFAULT_PRESETS[0];
+      const preset = presets.find((p) => p.id === selectedPresetId) || presets[0];
       activeSettings = {
         mode: preset.mode,
         width: preset.maxWidth,
         height: preset.maxHeight,
         format: preset.format,
-        quality: preset.quality,
+        qualityMode: preset.qualityMode || "auto",
+        quality: preset.quality || 85,
         maintainAspectRatio: true,
-        maxFileSizeKB: preset.maxFileSizeKB,
+        maxFileSizeKB: preset.maxFileSizeEnabled ? preset.maxFileSizeKB : undefined,
       };
     } else {
       activeSettings = customSettings;
@@ -163,7 +142,6 @@ const Index = () => {
 
     const results: ProcessedResult[] = [];
 
-    // Process files sequentially; catch individual errors so the batch finishes
     for (let i = 0; i < files.length; i++) {
       const item = files[i];
       try {
@@ -183,6 +161,7 @@ const Index = () => {
           downloadUrl: "",
           format: activeSettings.format,
           savingsPercentage: 0,
+          qualityUsed: activeSettings.quality,
           success: false,
           error: err?.message || "Failed to process image",
         });
@@ -201,7 +180,7 @@ const Index = () => {
 
   return (
     <div className="min-h-screen bg-slate-100/70 text-slate-900 flex flex-col font-sans antialiased">
-      {/* Desktop Frame Header */}
+      {/* Desktop Header Frame */}
       <DesktopHeader
         fileCount={files.length}
         onClearAll={handleClearAll}
@@ -219,7 +198,7 @@ const Index = () => {
 
       {/* Main Canvas */}
       <main className="flex-1 max-w-5xl w-full mx-auto p-6 space-y-6">
-        {/* Drop Zone & File List */}
+        {/* Drop Zone & Queue List */}
         <section className="space-y-3">
           <DropZone onFilesAdded={handleFilesAdded} fileCount={files.length} />
           <FileList files={files} onRemoveFile={handleRemoveFile} />
@@ -264,9 +243,10 @@ const Index = () => {
           {/* Presets or Custom Panel */}
           {method === "presets" ? (
             <PresetSelector
-              presets={DEFAULT_PRESETS}
+              presets={presets}
               selectedPresetId={selectedPresetId}
               onSelectPreset={setSelectedPresetId}
+              onOpenManagePresets={() => setIsManagePresetsOpen(true)}
             />
           ) : (
             <CustomSettingsPanel
@@ -299,6 +279,15 @@ const Index = () => {
           </div>
         </section>
       </main>
+
+      {/* Preset Manager Modal */}
+      <PresetManagerModal
+        isOpen={isManagePresetsOpen}
+        onClose={() => setIsManagePresetsOpen(false)}
+        presets={presets}
+        onSavePresets={handleUpdatePresets}
+        onSelectPreset={setSelectedPresetId}
+      />
 
       {/* Progress & Output Folder Modal */}
       <ProcessingModal

@@ -2,6 +2,10 @@ export type ResizeMode = 'resize' | 'fit' | 'crop';
 
 export type OutputFormat = 'jpeg' | 'webp' | 'png';
 
+export type QualityMode = 'auto' | 'manual';
+
+export type FileSizeUnit = 'KB' | 'MB';
+
 export interface ImagePreset {
   id: string;
   name: string;
@@ -10,7 +14,11 @@ export interface ImagePreset {
   maxHeight: number;
   mode: ResizeMode;
   format: OutputFormat;
-  quality: number; // 1 - 100
+  qualityMode: QualityMode;
+  quality: number; // 1 - 100 used when qualityMode === 'manual'
+  maxFileSizeEnabled: boolean;
+  maxFileSizeValue: number;
+  maxFileSizeUnit: FileSizeUnit;
   maxFileSizeKB?: number;
   isDefault?: boolean;
 }
@@ -20,6 +28,7 @@ export interface ProcessingSettings {
   width: number;
   height: number;
   format: OutputFormat;
+  qualityMode: QualityMode;
   quality: number; // 1 - 100
   maintainAspectRatio: boolean;
   maxFileSizeKB?: number;
@@ -52,6 +61,8 @@ export interface ProcessedResult {
   downloadUrl: string;
   format: OutputFormat;
   savingsPercentage: number;
+  qualityUsed: number;
+  warning?: string;
   success: boolean;
   error?: string;
 }

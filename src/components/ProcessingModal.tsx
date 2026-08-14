@@ -13,15 +13,13 @@ import { Button } from "@/components/ui/button";
 import {
   CheckCircle2,
   Sparkles,
-  FolderDown,
   ArrowRight,
   AlertCircle,
   Folder,
   Download,
   XCircle,
-  FileCheck
+  AlertTriangle
 } from "lucide-react";
-import JSZip from "jszip";
 import { showSuccess, showError } from "@/utils/toast";
 
 interface ProcessingModalProps {
@@ -43,7 +41,7 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
   results,
   isFinished,
 }) => {
-  const [isExportingFolder, setIsExportingFolder] = useState(false);
+  const [isSavingFolder, setIsSavingFolder] = useState(false);
 
   const successfulResults = results.filter((r) => r.success);
   const failedResults = results.filter((r) => !r.success);
@@ -55,21 +53,19 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
     ? Math.round((totalSavedBytes / totalOriginalBytes) * 100) 
     : 0;
 
-  // Save directly to a local "Processed" folder using File System Access API if supported, or JSZip
+  // Save individual files directly into a "Processed" local folder
   const handleSaveToProcessedFolder = async () => {
     if (successfulResults.length === 0) return;
-    setIsExportingFolder(true);
+    setIsSavingFolder(true);
 
     try {
-      // Check if browser supports native local directory picker
       if ('showDirectoryPicker' in window) {
         try {
           const rootDirHandle = await (window as any).showDirectoryPicker({
             mode: 'readwrite',
-            startIn: 'downloads',
           });
 
-          // Create or access 'Processed' subfolder
+          // Create or access 'Processed' subfolder in selected directory
           const processedFolderHandle = await rootDirHandle.getDirectoryHandle('Processed', {
             create: true,
           });
@@ -83,44 +79,35 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
             await writable.close();
           }
 
-          showSuccess(`Saved ${successfulResults.length} images into "Processed" folder on your computer!`);
-          setIsExportingFolder(false);
+          showSuccess(`Saved ${successfulResults.length} file(s) into "Processed" folder on your computer!`);
+          setIsSavingFolder(false);
           return;
         } catch (dirErr: any) {
-          // User aborted directory picker or denied permission - fallback to ZIP export
           if (dirErr.name === 'AbortError') {
-            setIsExportingFolder(false);
+            setIsSavingFolder(false);
             return;
           }
         }
       }
 
-      // Fallback: Download a Processed.zip archive containing the Processed folder
-      const zip = new JSZip();
-      const folder = zip.folder("Processed");
-
-      successfulResults.forEach((item) => {
-        if (folder) {
-          folder.file(item.outputName, item.blob);
-        }
+      // If directory picker API is unavailable, save each file individually
+      successfulResults.forEach((item, idx) => {
+        setTimeout(() => {
+          const a = document.createElement("a");
+          a.href = item.downloadUrl;
+          a.download = item.outputName;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+        }, idx * 150);
       });
 
-      const zipBlob = await zip.generateAsync({ type: "blob" });
-      const url = URL.createObjectURL(zipBlob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "Processed.zip";
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-
-      showSuccess(`Exported "Processed" folder archive (${successfulResults.length} images)`);
+      showSuccess(`Saved ${successfulResults.length} individual image files.`);
     } catch (err: any) {
       console.error("Export error:", err);
-      showError("Failed to save output folder");
+      showError("Failed to write to folder");
     } finally {
-      setIsExportingFolder(false);
+      setIsSavingFolder(false);
     }
   };
 
@@ -158,7 +145,6 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
         </DialogHeader>
 
         <div className="space-y-4 my-2">
-          {/* Progress Bar */}
           {!isFinished && (
             <div className="space-y-2 bg-slate-50 p-4 rounded-xl border border-slate-200/80">
               <div className="flex items-center justify-between text-xs font-medium text-slate-700">
@@ -169,7 +155,6 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
             </div>
           )}
 
-          {/* Results Summary Stats Box */}
           {isFinished && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 text-xs">
               <div>
@@ -199,7 +184,6 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
             </div>
           )}
 
-          {/* Errors list if any failed */}
           {failedResults.length > 0 && (
             <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-xs space-y-1 text-red-800">
               <div className="flex items-center space-x-1.5 font-semibold text-red-900">
@@ -216,7 +200,6 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
             </div>
           )}
 
-          {/* Processed Images List */}
           {results.length > 0 && (
             <div className="max-h-56 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100 text-xs">
               {results.map((res) => (
@@ -239,6 +222,13 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
                         </div>
                       ) : (
                         <span className="text-[11px] text-red-600">{res.error || 'Failed'}</span>
+                      )}
+
+                      {res.warning && (
+                        <div className="flex items-center space-x-1 text-[10px] text-amber-700 mt-0.5">
+                          <AlertTriangle className="w-3 h-3 text-amber-500 shrink-0" />
+                          <span>{res.warning}</span>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -282,11 +272,11 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
           {isFinished && successfulResults.length > 0 && (
             <Button
               onClick={handleSaveToProcessedFolder}
-              disabled={isExportingFolder}
+              disabled={isSavingFolder}
               className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-xs h-9 px-4 shadow-sm"
             >
               <Folder className="w-4 h-4 mr-2" />
-              {isExportingFolder ? "Saving Output..." : `Save to "Processed" Folder (${successfulResults.length})`}
+              {isSavingFolder ? "Writing Files..." : `Save to "Processed" Folder (${successfulResults.length})`}
             </Button>
           )}
         </div>
