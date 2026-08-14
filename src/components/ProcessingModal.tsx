@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import JSZip from "jszip";
 import { ProcessedResult } from "@/types/image";
 import { formatBytes } from "@/utils/imageProcessor";
 import {
@@ -19,7 +20,8 @@ import {
   Download,
   XCircle,
   AlertTriangle,
-  Loader2
+  Loader2,
+  FileArchive
 } from "lucide-react";
 import { showSuccess, showError } from "@/utils/toast";
 
@@ -62,51 +64,52 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
     ? Math.round((totalSavedBytes / totalOriginalBytes) * 100) 
     : 0;
 
-  // Single batch operation writing directly into dirHandle obtained from showDirectoryPicker
+  // Single batch operation bundling all files into a ZIP containing a 'Processed' folder
   const handleSaveToProcessedFolder = async () => {
     if (successfulResults.length === 0) return;
     setIsSavingFolder(true);
-    setSaveProgressText("Selecting target directory...");
+    setSaveProgressText("Creating ZIP archive...");
 
     try {
-      if (!('showDirectoryPicker' in window)) {
-        throw new Error("Directory access is not supported by this browser.");
-      }
-
-      // 1. Get single directory handle EXACTLY ONCE
-      const dirHandle = await (window as any).showDirectoryPicker({
-        mode: 'readwrite',
-      });
+      const zip = new JSZip();
+      const processedFolder = zip.folder("Processed");
 
       const total = successfulResults.length;
-      let count = 0;
+      for (let i = 0; i < total; i++) {
+        const item = successfulResults[i];
+        const fileName = sanitizeFilename(item.outputName) || `processed_image_${i + 1}.${item.format}`;
+        setSaveProgressText(`Adding file ${i + 1} of ${total}: ${fileName}`);
 
-      // 2. Iterate through all processed files in a for...of loop and write directly into dirHandle
-      for (const item of successfulResults) {
-        count++;
-        const fileName = sanitizeFilename(item.outputName) || `processed_image_${count}.${item.format}`;
-        setSaveProgressText(`Saving file ${count} of ${total}: ${fileName}`);
-
-        try {
-          const fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
-          const writable = await fileHandle.createWritable();
-          await writable.write(item.blob);
-          await writable.close();
-        } catch (fileErr) {
-          console.error(`Failed writing file "${fileName}":`, fileErr);
+        if (processedFolder) {
+          processedFolder.file(fileName, item.blob);
+        } else {
+          zip.file(fileName, item.blob);
         }
       }
 
-      showSuccess(`Saved all ${total} processed file(s) into selected folder!`);
+      setSaveProgressText("Compressing ZIP archive...");
+      const zipBlob = await zip.generateAsync(
+        { type: "blob" },
+        (metadata) => {
+          setSaveProgressText(`Compressing ZIP: ${Math.round(metadata.percent)}%`);
+        }
+      );
+
+      setSaveProgressText("Starting download...");
+      const downloadUrl = URL.createObjectURL(zipBlob);
+      const a = document.createElement("a");
+      a.href = downloadUrl;
+      a.download = "processed_images.zip";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+
+      setTimeout(() => URL.revokeObjectURL(downloadUrl), 5000);
+
+      showSuccess(`Downloaded ${total} file(s) in processed_images.zip!`);
     } catch (err: any) {
-      if (err?.name === 'AbortError') {
-        // User canceled directory picker dialog
-        setIsSavingFolder(false);
-        setSaveProgressText("");
-        return;
-      }
-      console.error("Batch folder save failed:", err);
-      showError(err?.message || "Failed to save files to selected directory.");
+      console.error("ZIP creation error:", err);
+      showError("Failed to create ZIP archive.");
     } finally {
       setIsSavingFolder(false);
       setSaveProgressText("");
@@ -288,12 +291,12 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
               {isSavingFolder ? (
                 <>
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Writing Files...
+                  Creating ZIP...
                 </>
               ) : (
                 <>
-                  <Folder className="w-4 h-4 mr-2" />
-                  Save to Selected Folder ({successfulResults.length})
+                  <FileArchive className="w-4 h-4 mr-2" />
+                  Save Processed Folder (ZIP) ({successfulResults.length})
                 </>
               )}
             </Button>
