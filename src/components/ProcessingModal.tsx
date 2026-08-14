@@ -16,7 +16,6 @@ import {
   Sparkles,
   ArrowRight,
   AlertCircle,
-  Folder,
   Download,
   XCircle,
   AlertTriangle,
@@ -64,7 +63,7 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
     ? Math.round((totalSavedBytes / totalOriginalBytes) * 100) 
     : 0;
 
-  // Single batch operation bundling all files into a ZIP containing a 'Processed' folder
+  // Single batch operation bundling all files directly into the root of a ZIP
   const handleSaveToProcessedFolder = async () => {
     if (successfulResults.length === 0) return;
     setIsSavingFolder(true);
@@ -72,7 +71,6 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
 
     try {
       const zip = new JSZip();
-      const processedFolder = zip.folder("Processed");
 
       const total = successfulResults.length;
       for (let i = 0; i < total; i++) {
@@ -80,11 +78,8 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
         const fileName = sanitizeFilename(item.outputName) || `processed_image_${i + 1}.${item.format}`;
         setSaveProgressText(`Adding file ${i + 1} of ${total}: ${fileName}`);
 
-        if (processedFolder) {
-          processedFolder.file(fileName, item.blob);
-        } else {
-          zip.file(fileName, item.blob);
-        }
+        // Flat ZIP structure: add file directly on zip root
+        zip.file(fileName, item.blob);
       }
 
       setSaveProgressText("Compressing ZIP archive...");
@@ -296,7 +291,7 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
               ) : (
                 <>
                   <FileArchive className="w-4 h-4 mr-2" />
-                  Save Processed Folder (ZIP) ({successfulResults.length})
+                  Save Processed ZIP ({successfulResults.length})
                 </>
               )}
             </Button>
