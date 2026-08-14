@@ -20,8 +20,7 @@ import {
   XCircle,
   AlertTriangle,
   Loader2,
-  FolderDown,
-  FileArchive
+  FolderDown
 } from "lucide-react";
 import { showSuccess, showError } from "@/utils/toast";
 
@@ -64,7 +63,7 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
     ? Math.round((totalSavedBytes / totalOriginalBytes) * 100) 
     : 0;
 
-  // Single batch operation saving directly to chosen directory handle with ZIP fallback
+  // Save directly to a 'Processed' subfolder within chosen directory handle with ZIP fallback
   const handleSaveToProcessedFolder = async () => {
     if (successfulResults.length === 0) return;
     setIsSavingFolder(true);
@@ -74,8 +73,13 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
       if ("showDirectoryPicker" in window) {
         try {
           setSaveProgressText("Select destination folder...");
-          const dirHandle = await (window as any).showDirectoryPicker({
+          const selectedDirHandle = await (window as any).showDirectoryPicker({
             mode: "readwrite",
+          });
+
+          setSaveProgressText("Creating 'Processed' subfolder...");
+          const processedSubfolder = await selectedDirHandle.getDirectoryHandle("Processed", {
+            create: true,
           });
 
           const total = successfulResults.length;
@@ -84,13 +88,13 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
             const fileName = sanitizeFilename(item.outputName) || `processed_image_${i + 1}.${item.format}`;
             setSaveProgressText(`Saving file ${i + 1} of ${total}: ${fileName}`);
 
-            const fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
+            const fileHandle = await processedSubfolder.getFileHandle(fileName, { create: true });
             const writable = await fileHandle.createWritable();
             await writable.write(item.blob);
             await writable.close();
           }
 
-          showSuccess(`Saved ${total} file(s) directly to your folder!`);
+          showSuccess(`Saved ${total} file(s) into 'Processed' subfolder!`);
           setIsSavingFolder(false);
           setSaveProgressText("");
           return;
