@@ -18,7 +18,8 @@ import {
   Folder,
   Download,
   XCircle,
-  AlertTriangle
+  AlertTriangle,
+  Loader2
 } from "lucide-react";
 import { showSuccess, showError } from "@/utils/toast";
 
@@ -42,6 +43,7 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
   isFinished,
 }) => {
   const [isSavingFolder, setIsSavingFolder] = useState(false);
+  const [saveProgressText, setSaveProgressText] = useState<string>("");
 
   const successfulResults = results.filter((r) => r.success);
   const failedResults = results.filter((r) => !r.success);
@@ -53,61 +55,77 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
     ? Math.round((totalSavedBytes / totalOriginalBytes) * 100) 
     : 0;
 
-  // Save individual files directly into a "Processed" local folder
+  // Single batch operation to write all files into the target "Processed" directory
   const handleSaveToProcessedFolder = async () => {
     if (successfulResults.length === 0) return;
     setIsSavingFolder(true);
+    setSaveProgressText("Selecting target directory...");
 
     try {
       if ('showDirectoryPicker' in window) {
+        let rootDirHandle: any;
         try {
-          const rootDirHandle = await (window as any).showDirectoryPicker({
+          // Open directory picker ONCE for the user to select destination folder
+          rootDirHandle = await (window as any).showDirectoryPicker({
             mode: 'readwrite',
           });
-
-          // Create or access 'Processed' subfolder in selected directory
-          const processedFolderHandle = await rootDirHandle.getDirectoryHandle('Processed', {
-            create: true,
-          });
-
-          for (const item of successfulResults) {
-            const fileHandle = await processedFolderHandle.getFileHandle(item.outputName, {
-              create: true,
-            });
-            const writable = await fileHandle.createWritable();
-            await writable.write(item.blob);
-            await writable.close();
-          }
-
-          showSuccess(`Saved ${successfulResults.length} file(s) into "Processed" folder on your computer!`);
-          setIsSavingFolder(false);
-          return;
         } catch (dirErr: any) {
+          // User canceled folder selection dialog
           if (dirErr.name === 'AbortError') {
             setIsSavingFolder(false);
+            setSaveProgressText("");
             return;
           }
+          throw dirErr;
         }
+
+        // Get or create the 'Processed' subfolder handle once
+        setSaveProgressText("Creating 'Processed' folder...");
+        const processedFolderHandle = await rootDirHandle.getDirectoryHandle('Processed', {
+          create: true,
+        });
+
+        // Batch write all processed blobs directly into the folder handle without any further prompts
+        const total = successfulResults.length;
+        for (let i = 0; i < total; i++) {
+          const item = successfulResults[i];
+          setSaveProgressText(`Saving file ${i + 1} of ${total}: ${item.outputName}`);
+
+          const fileHandle = await processedFolderHandle.getFileHandle(item.outputName, {
+            create: true,
+          });
+          const writable = await fileHandle.createWritable();
+          await writable.write(item.blob);
+          await writable.close();
+        }
+
+        showSuccess(`Saved all ${total} files into "Processed" folder!`);
+        setIsSavingFolder(false);
+        setSaveProgressText("");
+        return;
       }
 
-      // If directory picker API is unavailable, save each file individually
-      successfulResults.forEach((item, idx) => {
-        setTimeout(() => {
-          const a = document.createElement("a");
-          a.href = item.downloadUrl;
-          a.download = item.outputName;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-        }, idx * 150);
-      });
+      // Fallback for browsers lacking Native File System Access API
+      setSaveProgressText("Saving batch files...");
+      const total = successfulResults.length;
+      for (let i = 0; i < total; i++) {
+        const item = successfulResults[i];
+        const a = document.createElement("a");
+        a.href = item.downloadUrl;
+        a.download = item.outputName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        await new Promise((res) => setTimeout(res, 120));
+      }
 
-      showSuccess(`Saved ${successfulResults.length} individual image files.`);
+      showSuccess(`Saved ${total} individual image files.`);
     } catch (err: any) {
       console.error("Export error:", err);
-      showError("Failed to write to folder");
+      showError("Failed to save files to the destination folder.");
     } finally {
       setIsSavingFolder(false);
+      setSaveProgressText("");
     }
   };
 
@@ -121,7 +139,7 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && isFinished && onClose()}>
+    <Dialog open={isOpen} onOpenChange={(open) => !open && isFinished && !isSavingFolder && onClose()}>
       <DialogContent className="max-w-2xl bg-white p-6 sm:rounded-2xl select-none">
         <DialogHeader>
           <DialogTitle className="flex items-center space-x-2 text-lg font-bold text-slate-900">
@@ -148,7 +166,7 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
           {!isFinished && (
             <div className="space-y-2 bg-slate-50 p-4 rounded-xl border border-slate-200/80">
               <div className="flex items-center justify-between text-xs font-medium text-slate-700">
-                <span>Overall Progress</span>
+                <span>Overall Processing Progress</span>
                 <span className="font-mono">{Math.round(progress)}%</span>
               </div>
               <Progress value={progress} className="h-2.5 bg-slate-200" />
@@ -181,6 +199,13 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
                   -{totalSavedPercent}% ({formatBytes(totalSavedBytes)})
                 </span>
               </div>
+            </div>
+          )}
+
+          {isSavingFolder && saveProgressText && (
+            <div className="flex items-center space-x-2 bg-indigo-50 border border-indigo-200 text-indigo-800 px-3.5 py-2.5 rounded-xl text-xs font-medium animate-fade-in">
+              <Loader2 className="w-4 h-4 animate-spin text-indigo-600 shrink-0" />
+              <span className="truncate">{saveProgressText}</span>
             </div>
           )}
 
@@ -263,7 +288,7 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
             variant="ghost"
             size="sm"
             onClick={onClose}
-            disabled={!isFinished}
+            disabled={!isFinished || isSavingFolder}
             className="text-xs text-slate-500 hover:text-slate-900"
           >
             Close
@@ -275,8 +300,17 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
               disabled={isSavingFolder}
               className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-xs h-9 px-4 shadow-sm"
             >
-              <Folder className="w-4 h-4 mr-2" />
-              {isSavingFolder ? "Writing Files..." : `Save to "Processed" Folder (${successfulResults.length})`}
+              {isSavingFolder ? (
+                <>
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  Writing Files...
+                </>
+              ) : (
+                <>
+                  <Folder className="w-4 h-4 mr-2" />
+                  Save to "Processed" Folder ({successfulResults.length})
+                </>
+              )}
             </Button>
           )}
         </div>
