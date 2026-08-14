@@ -40,24 +40,6 @@ const sanitizeFilename = (filename: string): string => {
     .trim();
 };
 
-async function verifyPermission(fileHandle: any, readWrite: boolean): Promise<boolean> {
-  const options: any = {};
-  if (readWrite) {
-    options.mode = "readwrite";
-  }
-  try {
-    if ((await fileHandle.queryPermission(options)) === "granted") {
-      return true;
-    }
-    if ((await fileHandle.requestPermission(options)) === "granted") {
-      return true;
-    }
-  } catch (err) {
-    console.warn("Permission query/request failed:", err);
-  }
-  return false;
-}
-
 export const ProcessingModal: React.FC<ProcessingModalProps> = ({
   isOpen,
   onClose,
@@ -80,103 +62,55 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
     ? Math.round((totalSavedBytes / totalOriginalBytes) * 100) 
     : 0;
 
-  // Single batch operation to write all files into the target "Processed" directory
+  // Single batch operation writing directly into dirHandle obtained from showDirectoryPicker
   const handleSaveToProcessedFolder = async () => {
     if (successfulResults.length === 0) return;
     setIsSavingFolder(true);
     setSaveProgressText("Selecting target directory...");
 
-    let folderSavedSuccessfully = false;
-
-    if ('showDirectoryPicker' in window) {
-      try {
-        // 1. Explicit readwrite mode in showDirectoryPicker
-        const rootDirHandle = await (window as any).showDirectoryPicker({
-          mode: 'readwrite',
-        });
-
-        // 2. Explicit permission verification
-        setSaveProgressText("Verifying write permissions...");
-        const hasPermission = await verifyPermission(rootDirHandle, true);
-        if (!hasPermission) {
-          throw new Error("Write permission denied for selected directory.");
-        }
-
-        setSaveProgressText("Creating 'Processed' folder...");
-        const processedFolderHandle = await rootDirHandle.getDirectoryHandle('Processed', {
-          create: true,
-        });
-
-        const total = successfulResults.length;
-        let savedCount = 0;
-        let failCount = 0;
-
-        // 3 & 4. Per-file write loop with sanitization and detailed error logging
-        for (let i = 0; i < total; i++) {
-          const item = successfulResults[i];
-          const cleanName = sanitizeFilename(item.outputName) || `processed_image_${i + 1}.${item.format}`;
-          setSaveProgressText(`Saving file ${i + 1} of ${total}: ${cleanName}`);
-
-          try {
-            const fileHandle = await processedFolderHandle.getFileHandle(cleanName, {
-              create: true,
-            });
-            const writable = await fileHandle.createWritable();
-            await writable.write(item.blob);
-            await writable.close();
-            savedCount++;
-          } catch (fileErr) {
-            failCount++;
-            console.error(`Failed to save file "${item.outputName}" (sanitized: "${cleanName}"):`, fileErr);
-          }
-        }
-
-        if (savedCount > 0) {
-          folderSavedSuccessfully = true;
-          if (failCount > 0) {
-            showSuccess(`Saved ${savedCount} file(s) into "Processed" folder (${failCount} failed, check console).`);
-          } else {
-            showSuccess(`Saved all ${savedCount} files into "Processed" folder!`);
-          }
-        } else {
-          showError("Could not write any files to the selected folder.");
-        }
-      } catch (dirErr: any) {
-        console.error("Directory picker or folder save error:", dirErr);
-        if (dirErr.name === 'AbortError') {
-          // User deliberately cancelled directory selection
-          setIsSavingFolder(false);
-          setSaveProgressText("");
-          return;
-        }
-        showError(`Folder access failed: ${dirErr?.message || 'Permission denied'}. Falling back to standard browser downloads.`);
+    try {
+      if (!('showDirectoryPicker' in window)) {
+        throw new Error("Directory access is not supported by this browser.");
       }
-    }
 
-    // 5. Graceful fallback if showDirectoryPicker is unavailable, denied, or failed
-    if (!folderSavedSuccessfully) {
-      setSaveProgressText("Triggering browser downloads...");
+      // 1. Get single directory handle EXACTLY ONCE
+      const dirHandle = await (window as any).showDirectoryPicker({
+        mode: 'readwrite',
+      });
+
       const total = successfulResults.length;
-      for (let i = 0; i < total; i++) {
-        const item = successfulResults[i];
-        const cleanName = sanitizeFilename(item.outputName) || `processed_image_${i + 1}.${item.format}`;
+      let count = 0;
+
+      // 2. Iterate through all processed files in a for...of loop and write directly into dirHandle
+      for (const item of successfulResults) {
+        count++;
+        const fileName = sanitizeFilename(item.outputName) || `processed_image_${count}.${item.format}`;
+        setSaveProgressText(`Saving file ${count} of ${total}: ${fileName}`);
+
         try {
-          const a = document.createElement("a");
-          a.href = item.downloadUrl;
-          a.download = cleanName;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          await new Promise((res) => setTimeout(res, 150));
-        } catch (downloadErr) {
-          console.error(`Download fallback failed for ${cleanName}:`, downloadErr);
+          const fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
+          const writable = await fileHandle.createWritable();
+          await writable.write(item.blob);
+          await writable.close();
+        } catch (fileErr) {
+          console.error(`Failed writing file "${fileName}":`, fileErr);
         }
       }
-      showSuccess(`Triggered download for ${total} image file(s).`);
-    }
 
-    setIsSavingFolder(false);
-    setSaveProgressText("");
+      showSuccess(`Saved all ${total} processed file(s) into selected folder!`);
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        // User canceled directory picker dialog
+        setIsSavingFolder(false);
+        setSaveProgressText("");
+        return;
+      }
+      console.error("Batch folder save failed:", err);
+      showError(err?.message || "Failed to save files to selected directory.");
+    } finally {
+      setIsSavingFolder(false);
+      setSaveProgressText("");
+    }
   };
 
   const handleDownloadSingle = (item: ProcessedResult) => {
@@ -359,7 +293,7 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
               ) : (
                 <>
                   <Folder className="w-4 h-4 mr-2" />
-                  Save to "Processed" Folder ({successfulResults.length})
+                  Save to Selected Folder ({successfulResults.length})
                 </>
               )}
             </Button>
