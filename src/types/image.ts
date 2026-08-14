@@ -11,7 +11,7 @@ export interface ImagePreset {
   mode: ResizeMode;
   format: OutputFormat;
   quality: number; // 1 - 100
-  maxFileSizeKB?: number; // Target max size limit in KB
+  maxFileSizeKB?: number;
   isDefault?: boolean;
 }
 
@@ -43,6 +43,7 @@ export interface FileItem {
 export interface ProcessedResult {
   id: string;
   originalName: string;
+  outputName: string;
   originalSize: number;
   originalDimensions: { width: number; height: number };
   newSize: number;
@@ -50,5 +51,17 @@ export interface ProcessedResult {
   blob: Blob;
   downloadUrl: string;
   format: OutputFormat;
+  savingsPercentage: number;
+  success: boolean;
+  error?: string;
+}
+
+export interface BatchSummary {
+  totalProcessed: number;
+  successCount: number;
+  failedCount: number;
+  totalOriginalSize: number;
+  totalNewSize: number;
+  savedBytes: number;
   savingsPercentage: number;
 }

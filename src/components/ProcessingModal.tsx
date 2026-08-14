@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { ProcessedResult } from "@/types/image";
 import { formatBytes } from "@/utils/imageProcessor";
 import {
@@ -10,7 +10,19 @@ import {
 } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
-import { Download, CheckCircle2, FileImage, Sparkles, FolderDown, ArrowRight } from "lucide-react";
+import {
+  CheckCircle2,
+  Sparkles,
+  FolderDown,
+  ArrowRight,
+  AlertCircle,
+  Folder,
+  Download,
+  XCircle,
+  FileCheck
+} from "lucide-react";
+import JSZip from "jszip";
+import { showSuccess, showError } from "@/utils/toast";
 
 interface ProcessingModalProps {
   isOpen: boolean;
@@ -31,53 +43,121 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
   results,
   isFinished,
 }) => {
-  const totalOriginalBytes = results.reduce((acc, curr) => acc + curr.originalSize, 0);
-  const totalNewBytes = results.reduce((acc, curr) => acc + curr.newSize, 0);
+  const [isExportingFolder, setIsExportingFolder] = useState(false);
+
+  const successfulResults = results.filter((r) => r.success);
+  const failedResults = results.filter((r) => !r.success);
+
+  const totalOriginalBytes = successfulResults.reduce((acc, curr) => acc + curr.originalSize, 0);
+  const totalNewBytes = successfulResults.reduce((acc, curr) => acc + curr.newSize, 0);
   const totalSavedBytes = Math.max(0, totalOriginalBytes - totalNewBytes);
   const totalSavedPercent = totalOriginalBytes > 0 
     ? Math.round((totalSavedBytes / totalOriginalBytes) * 100) 
     : 0;
 
-  const handleDownloadAll = () => {
-    // Download each file individually
-    results.forEach((item, index) => {
-      setTimeout(() => {
-        const a = document.createElement("a");
-        a.href = item.downloadUrl;
-        const nameWithoutExt = item.originalName.substring(0, item.originalName.lastIndexOf('.')) || item.originalName;
-        a.download = `${nameWithoutExt}-processed.${item.format}`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-      }, index * 200);
-    });
+  // Save directly to a local "Processed" folder using File System Access API if supported, or JSZip
+  const handleSaveToProcessedFolder = async () => {
+    if (successfulResults.length === 0) return;
+    setIsExportingFolder(true);
+
+    try {
+      // Check if browser supports native local directory picker
+      if ('showDirectoryPicker' in window) {
+        try {
+          const rootDirHandle = await (window as any).showDirectoryPicker({
+            mode: 'readwrite',
+            startIn: 'downloads',
+          });
+
+          // Create or access 'Processed' subfolder
+          const processedFolderHandle = await rootDirHandle.getDirectoryHandle('Processed', {
+            create: true,
+          });
+
+          for (const item of successfulResults) {
+            const fileHandle = await processedFolderHandle.getFileHandle(item.outputName, {
+              create: true,
+            });
+            const writable = await fileHandle.createWritable();
+            await writable.write(item.blob);
+            await writable.close();
+          }
+
+          showSuccess(`Saved ${successfulResults.length} images into "Processed" folder on your computer!`);
+          setIsExportingFolder(false);
+          return;
+        } catch (dirErr: any) {
+          // User aborted directory picker or denied permission - fallback to ZIP export
+          if (dirErr.name === 'AbortError') {
+            setIsExportingFolder(false);
+            return;
+          }
+        }
+      }
+
+      // Fallback: Download a Processed.zip archive containing the Processed folder
+      const zip = new JSZip();
+      const folder = zip.folder("Processed");
+
+      successfulResults.forEach((item) => {
+        if (folder) {
+          folder.file(item.outputName, item.blob);
+        }
+      });
+
+      const zipBlob = await zip.generateAsync({ type: "blob" });
+      const url = URL.createObjectURL(zipBlob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "Processed.zip";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      showSuccess(`Exported "Processed" folder archive (${successfulResults.length} images)`);
+    } catch (err: any) {
+      console.error("Export error:", err);
+      showError("Failed to save output folder");
+    } finally {
+      setIsExportingFolder(false);
+    }
+  };
+
+  const handleDownloadSingle = (item: ProcessedResult) => {
+    const a = document.createElement("a");
+    a.href = item.downloadUrl;
+    a.download = item.outputName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
   };
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && isFinished && onClose()}>
-      <DialogContent className="max-w-2xl bg-white p-6 sm:rounded-2xl">
+      <DialogContent className="max-w-2xl bg-white p-6 sm:rounded-2xl select-none">
         <DialogHeader>
           <DialogTitle className="flex items-center space-x-2 text-lg font-bold text-slate-900">
             {isFinished ? (
               <>
                 <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                <span>Batch Processing Complete</span>
+                <span>Processing Complete</span>
               </>
             ) : (
               <>
                 <Sparkles className="w-5 h-5 text-indigo-600 animate-pulse" />
-                <span>Processing Images...</span>
+                <span>Processing Images Locally...</span>
               </>
             )}
           </DialogTitle>
           <DialogDescription className="text-xs text-slate-500">
             {isFinished
-              ? `Successfully resized & optimized ${results.length} images without modifying originals.`
-              : `Processing ${completedCount} of ${totalCount} images locally...`}
+              ? `Finished processing ${results.length} images locally. Original files remain untouched.`
+              : `Processing ${completedCount} of ${totalCount} images without uploading...`}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5 my-2">
+        <div className="space-y-4 my-2">
           {/* Progress Bar */}
           {!isFinished && (
             <div className="space-y-2 bg-slate-50 p-4 rounded-xl border border-slate-200/80">
@@ -89,71 +169,99 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
             </div>
           )}
 
-          {/* Results Analytics Banner */}
-          {isFinished && results.length > 0 && (
-            <div className="bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-indigo-500/10 border border-emerald-500/20 rounded-xl p-4 flex items-center justify-between">
+          {/* Results Summary Stats Box */}
+          {isFinished && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 text-xs">
               <div>
-                <p className="text-xs font-semibold text-emerald-900 uppercase tracking-wider">
-                  Storage Saved
-                </p>
-                <div className="flex items-baseline space-x-2 mt-0.5">
-                  <span className="text-2xl font-black text-emerald-700 font-mono">
-                    {formatBytes(totalSavedBytes)}
-                  </span>
-                  <span className="text-xs font-bold text-emerald-600 bg-emerald-100 px-2 py-0.5 rounded-full">
-                    -{totalSavedPercent}% reduced
-                  </span>
-                </div>
+                <span className="text-[11px] text-slate-500 block">Processed</span>
+                <span className="font-bold text-slate-900 font-mono text-sm">
+                  {successfulResults.length} / {totalCount}
+                </span>
               </div>
-
-              <div className="text-right text-xs text-slate-600 space-y-0.5 font-mono">
-                <div>Original: <strong>{formatBytes(totalOriginalBytes)}</strong></div>
-                <div>Optimized: <strong>{formatBytes(totalNewBytes)}</strong></div>
+              <div>
+                <span className="text-[11px] text-slate-500 block">Original Size</span>
+                <span className="font-semibold text-slate-700 font-mono text-xs">
+                  {formatBytes(totalOriginalBytes)}
+                </span>
+              </div>
+              <div>
+                <span className="text-[11px] text-slate-500 block">Processed Size</span>
+                <span className="font-semibold text-emerald-700 font-mono text-xs">
+                  {formatBytes(totalNewBytes)}
+                </span>
+              </div>
+              <div>
+                <span className="text-[11px] text-slate-500 block">Storage Saved</span>
+                <span className="font-bold text-emerald-600 font-mono text-xs bg-emerald-100 px-1.5 py-0.5 rounded inline-block">
+                  -{totalSavedPercent}% ({formatBytes(totalSavedBytes)})
+                </span>
               </div>
             </div>
           )}
 
-          {/* Results File Table */}
+          {/* Errors list if any failed */}
+          {failedResults.length > 0 && (
+            <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-xs space-y-1 text-red-800">
+              <div className="flex items-center space-x-1.5 font-semibold text-red-900">
+                <XCircle className="w-4 h-4 text-red-600" />
+                <span>{failedResults.length} file(s) failed processing:</span>
+              </div>
+              <ul className="list-disc list-inside space-y-0.5 text-[11px] pl-1 text-red-700">
+                {failedResults.map((f) => (
+                  <li key={f.id} title={f.error}>
+                    <strong className="font-medium">{f.originalName}</strong>: {f.error || 'Failed to render'}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* Processed Images List */}
           {results.length > 0 && (
-            <div className="max-h-60 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100 text-xs">
+            <div className="max-h-56 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100 text-xs">
               {results.map((res) => (
                 <div key={res.id} className="p-3 flex items-center justify-between hover:bg-slate-50">
                   <div className="flex items-center space-x-3 min-w-0 pr-3">
-                    <div className="w-8 h-8 rounded bg-slate-100 border overflow-hidden shrink-0">
-                      <img src={res.downloadUrl} alt={res.originalName} className="w-full h-full object-cover" />
+                    <div className="w-8 h-8 rounded bg-slate-100 border overflow-hidden shrink-0 flex items-center justify-center">
+                      {res.success ? (
+                        <img src={res.downloadUrl} alt={res.outputName} className="w-full h-full object-cover" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 text-red-500" />
+                      )}
                     </div>
                     <div className="min-w-0">
-                      <p className="font-medium text-slate-800 truncate text-xs">{res.originalName}</p>
-                      <div className="flex items-center space-x-2 text-[11px] text-slate-500 font-mono mt-0.5">
-                        <span>{res.originalDimensions.width}x{res.originalDimensions.height}</span>
-                        <ArrowRight className="w-3 h-3 text-slate-400" />
-                        <span className="text-emerald-700 font-bold">{res.newDimensions.width}x{res.newDimensions.height}</span>
+                      <p className="font-medium text-slate-800 truncate text-xs">{res.outputName}</p>
+                      {res.success ? (
+                        <div className="flex items-center space-x-2 text-[11px] text-slate-500 font-mono mt-0.5">
+                          <span>{res.originalDimensions.width}x{res.originalDimensions.height}</span>
+                          <ArrowRight className="w-3 h-3 text-slate-400" />
+                          <span className="text-emerald-700 font-bold">{res.newDimensions.width}x{res.newDimensions.height}</span>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-red-600">{res.error || 'Failed'}</span>
+                      )}
+                    </div>
+                  </div>
+
+                  {res.success && (
+                    <div className="flex items-center space-x-3 shrink-0">
+                      <div className="text-right font-mono text-[11px]">
+                        <div className="text-slate-400 line-through">{formatBytes(res.originalSize)}</div>
+                        <div className="text-emerald-700 font-semibold">{formatBytes(res.newSize)}</div>
                       </div>
-                    </div>
-                  </div>
 
-                  <div className="flex items-center space-x-3 shrink-0">
-                    <div className="text-right font-mono text-[11px]">
-                      <div className="text-slate-400 line-through">{formatBytes(res.originalSize)}</div>
-                      <div className="text-emerald-700 font-semibold">{formatBytes(res.newSize)}</div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleDownloadSingle(res)}
+                        className="h-7 px-2 text-[11px] text-slate-700 hover:text-indigo-600"
+                        title="Save file"
+                      >
+                        <Download className="w-3 h-3 mr-1" />
+                        Save
+                      </Button>
                     </div>
-
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        const a = document.createElement("a");
-                        a.href = res.downloadUrl;
-                        const nameWithoutExt = res.originalName.substring(0, res.originalName.lastIndexOf('.')) || res.originalName;
-                        a.download = `${nameWithoutExt}-processed.${res.format}`;
-                        a.click();
-                      }}
-                      className="h-7 px-2 text-[11px]"
-                    >
-                      <Download className="w-3 h-3 mr-1" />
-                      Save
-                    </Button>
-                  </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -166,18 +274,19 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
             size="sm"
             onClick={onClose}
             disabled={!isFinished}
-            className="text-xs text-slate-500"
+            className="text-xs text-slate-500 hover:text-slate-900"
           >
             Close
           </Button>
 
-          {isFinished && (
+          {isFinished && successfulResults.length > 0 && (
             <Button
-              onClick={handleDownloadAll}
+              onClick={handleSaveToProcessedFolder}
+              disabled={isExportingFolder}
               className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-xs h-9 px-4 shadow-sm"
             >
-              <FolderDown className="w-4 h-4 mr-2" />
-              Save All Processed Images ({results.length})
+              <Folder className="w-4 h-4 mr-2" />
+              {isExportingFolder ? "Saving Output..." : `Save to "Processed" Folder (${successfulResults.length})`}
             </Button>
           )}
         </div>

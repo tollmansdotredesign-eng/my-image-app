@@ -9,7 +9,7 @@ import { ImagePreset, ProcessingSettings, FileItem, ProcessedResult } from "@/ty
 import { loadImageMetadata, processSingleImage } from "@/utils/imageProcessor";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { Play, Sparkles, Check, Image as ImageIcon, SlidersHorizontal } from "lucide-react";
+import { Play, Image as ImageIcon, SlidersHorizontal } from "lucide-react";
 import { showSuccess, showError } from "@/utils/toast";
 
 const DEFAULT_PRESETS: ImagePreset[] = [
@@ -79,10 +79,14 @@ const Index = () => {
 
   const handleFilesAdded = async (newFiles: FileList | File[]) => {
     const fileArray = Array.from(newFiles);
-    const validImages = fileArray.filter((file) => file.type.startsWith("image/"));
+    // Filter valid image types: JPG, JPEG, PNG, WebP
+    const validImages = fileArray.filter((file) =>
+      /image\/(jpeg|jpg|png|webp)/i.test(file.type) ||
+      /\.(jpg|jpeg|png|webp)$/i.test(file.name)
+    );
 
     if (validImages.length === 0) {
-      showError("Please drop valid image files (JPG, PNG, WebP).");
+      showError("Please select valid image files (JPG, PNG, WebP).");
       return;
     }
 
@@ -91,14 +95,14 @@ const Index = () => {
       file,
       name: file.name,
       size: file.size,
-      type: file.type,
+      type: file.type || "image/jpeg",
       previewUrl: URL.createObjectURL(file),
       status: "pending",
     }));
 
     setFiles((prev) => [...prev, ...items]);
 
-    // Asynchronously load dimensions for display
+    // Read metadata asynchronously
     for (const item of items) {
       try {
         const dims = await loadImageMetadata(item);
@@ -106,7 +110,7 @@ const Index = () => {
           prev.map((f) => (f.id === item.id ? { ...f, dimensions: dims } : f))
         );
       } catch (e) {
-        console.error("Failed to read image dimensions", e);
+        console.error("Failed to load image metadata", e);
       }
     }
 
@@ -134,7 +138,7 @@ const Index = () => {
       return;
     }
 
-    // Determine current settings
+    // Determine current processing settings
     let activeSettings: ProcessingSettings;
     if (method === "presets") {
       const preset = DEFAULT_PRESETS.find((p) => p.id === selectedPresetId) || DEFAULT_PRESETS[0];
@@ -159,28 +163,45 @@ const Index = () => {
 
     const results: ProcessedResult[] = [];
 
+    // Process files sequentially; catch individual errors so the batch finishes
     for (let i = 0; i < files.length; i++) {
       const item = files[i];
       try {
         const result = await processSingleImage(item, activeSettings);
         results.push(result);
-        setProcessedResults([...results]);
-      } catch (err) {
+      } catch (err: any) {
         console.error(`Error processing ${item.name}:`, err);
+        results.push({
+          id: item.id,
+          originalName: item.name,
+          outputName: item.name,
+          originalSize: item.size,
+          originalDimensions: item.dimensions || { width: 0, height: 0 },
+          newSize: 0,
+          newDimensions: { width: 0, height: 0 },
+          blob: new Blob(),
+          downloadUrl: "",
+          format: activeSettings.format,
+          savingsPercentage: 0,
+          success: false,
+          error: err?.message || "Failed to process image",
+        });
       }
 
+      setProcessedResults([...results]);
       const completed = i + 1;
       setCompletedCount(completed);
       setProcessingProgress((completed / files.length) * 100);
     }
 
     setIsFinished(true);
-    showSuccess("Batch image processing complete!");
+    const successCount = results.filter((r) => r.success).length;
+    showSuccess(`Processed ${successCount} of ${files.length} images locally`);
   };
 
   return (
     <div className="min-h-screen bg-slate-100/70 text-slate-900 flex flex-col font-sans antialiased">
-      {/* Windows Desktop Header Frame */}
+      {/* Desktop Frame Header */}
       <DesktopHeader
         fileCount={files.length}
         onClearAll={handleClearAll}
@@ -188,7 +209,7 @@ const Index = () => {
           const input = document.createElement("input");
           input.type = "file";
           input.multiple = true;
-          input.accept = "image/*";
+          input.accept = "image/jpeg,image/png,image/webp,image/jpg";
           input.onchange = (e: any) => {
             if (e.target.files) handleFilesAdded(e.target.files);
           };
@@ -196,15 +217,15 @@ const Index = () => {
         }}
       />
 
-      {/* Main App Canvas */}
+      {/* Main Canvas */}
       <main className="flex-1 max-w-5xl w-full mx-auto p-6 space-y-6">
-        {/* Drop Zone Area */}
+        {/* Drop Zone & File List */}
         <section className="space-y-3">
           <DropZone onFilesAdded={handleFilesAdded} fileCount={files.length} />
           <FileList files={files} onRemoveFile={handleRemoveFile} />
         </section>
 
-        {/* Processing Method Selector */}
+        {/* Processing Controls */}
         <section className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
             <div>
@@ -212,7 +233,7 @@ const Index = () => {
                 <span>Choose processing method</span>
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Select a standard preset or configure custom dimensions and compression settings
+                Select a preset or enter custom dimensions and quality
               </p>
             </div>
 
@@ -240,7 +261,7 @@ const Index = () => {
             </Tabs>
           </div>
 
-          {/* Preset or Custom View */}
+          {/* Presets or Custom Panel */}
           {method === "presets" ? (
             <PresetSelector
               presets={DEFAULT_PRESETS}
@@ -254,7 +275,7 @@ const Index = () => {
             />
           )}
 
-          {/* Action Bar */}
+          {/* Process Trigger Action Bar */}
           <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
             <div className="text-xs text-slate-500">
               {files.length === 0 ? (
@@ -279,7 +300,7 @@ const Index = () => {
         </section>
       </main>
 
-      {/* Processing Modal / Export Interface */}
+      {/* Progress & Output Folder Modal */}
       <ProcessingModal
         isOpen={isProcessing}
         onClose={() => setIsProcessing(false)}

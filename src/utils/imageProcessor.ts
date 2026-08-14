@@ -1,4 +1,4 @@
-import { FileItem, ProcessingSettings, ProcessedResult, ResizeMode } from "@/types/image";
+import { FileItem, ProcessingSettings, ProcessedResult, ResizeMode, OutputFormat } from "@/types/image";
 
 export const formatBytes = (bytes: number, decimals = 1): string => {
   if (bytes === 0) return "0 Bytes";
@@ -9,17 +9,42 @@ export const formatBytes = (bytes: number, decimals = 1): string => {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + " " + sizes[i];
 };
 
+export const getFileExtensionForFormat = (format: OutputFormat): string => {
+  switch (format) {
+    case 'webp':
+      return 'webp';
+    case 'png':
+      return 'png';
+    case 'jpeg':
+    default:
+      return 'jpg';
+  }
+};
+
+export const getOutputFilename = (originalName: string, format: OutputFormat): string => {
+  const lastDotIndex = originalName.lastIndexOf('.');
+  const baseName = lastDotIndex > 0 ? originalName.substring(0, lastDotIndex) : originalName;
+  const ext = getFileExtensionForFormat(format);
+  return `${baseName}.${ext}`;
+};
+
 export const loadImageMetadata = (fileItem: FileItem): Promise<{ width: number; height: number }> => {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
       resolve({ width: img.naturalWidth, height: img.naturalHeight });
     };
-    img.onerror = () => reject(new Error("Failed to load image file"));
+    img.onerror = () => reject(new Error(`Failed to load image metadata for ${fileItem.name}`));
     img.src = fileItem.previewUrl;
   });
 };
 
+/**
+ * Calculates exact target dimensions based on mode rules:
+ * - Resize mode: Preserves aspect ratio, never crops, never distorts, never enlarges smaller images.
+ * - Fit mode: Fits inside target box preserving aspect ratio.
+ * - Crop mode: Crops center to fill target box.
+ */
 export const calculateTargetDimensions = (
   origWidth: number,
   origHeight: number,
@@ -35,20 +60,23 @@ export const calculateTargetDimensions = (
   let cropH = origHeight;
 
   if (mode === 'resize') {
-    // Reduce image dimensions while maintaining original aspect ratio.
-    // Never enlarge if image is smaller than target.
+    // Only shrink if image exceeds target maximum width OR maximum height.
+    // Never enlarge an image that is already smaller than requested max dimensions.
     if (origWidth > targetWidth || origHeight > targetHeight) {
       const ratio = Math.min(targetWidth / origWidth, targetHeight / origHeight);
       w = Math.round(origWidth * ratio);
       h = Math.round(origHeight * ratio);
+    } else {
+      w = origWidth;
+      h = origHeight;
     }
   } else if (mode === 'fit') {
-    // Fit entire image inside target dimensions while maintaining aspect ratio
+    // Fit entire image inside target box, preserving aspect ratio
     const ratio = Math.min(targetWidth / origWidth, targetHeight / origHeight);
     w = Math.round(origWidth * ratio);
     h = Math.round(origHeight * ratio);
   } else if (mode === 'crop') {
-    // Crop image to fill target dimensions
+    // Crop center to fill target dimensions
     w = targetWidth;
     h = targetHeight;
     const targetAspect = targetWidth / targetHeight;
@@ -75,10 +103,15 @@ export const processSingleImage = async (
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
+
     img.onload = () => {
       try {
         const origWidth = img.naturalWidth;
         const origHeight = img.naturalHeight;
+
+        if (origWidth === 0 || origHeight === 0) {
+          throw new Error("Invalid image dimensions (0x0)");
+        }
 
         const { width, height, cropX, cropY, cropW, cropH } = calculateTargetDimensions(
           origWidth,
@@ -94,17 +127,15 @@ export const processSingleImage = async (
 
         const ctx = canvas.getContext("2d");
         if (!ctx) {
-          reject(new Error("Could not get canvas context"));
-          return;
+          throw new Error("Could not initialize 2D canvas context");
         }
 
-        // Fill white background for JPEGs if PNG with transparency is converted
+        // Fill white background for JPEGs if source has transparency
         if (settings.format === "jpeg") {
           ctx.fillStyle = "#FFFFFF";
           ctx.fillRect(0, 0, width, height);
         }
 
-        // Quality render context setting
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = "high";
 
@@ -117,11 +148,12 @@ export const processSingleImage = async (
           : "image/jpeg";
 
         const qualityFraction = settings.quality / 100;
+        const outputName = getOutputFilename(item.name, settings.format);
 
         canvas.toBlob(
           (blob) => {
             if (!blob) {
-              reject(new Error("Failed to process image canvas"));
+              reject(new Error(`Failed to generate output image blob for ${item.name}`));
               return;
             }
 
@@ -131,6 +163,7 @@ export const processSingleImage = async (
             resolve({
               id: item.id,
               originalName: item.name,
+              outputName,
               originalSize: item.size,
               originalDimensions: { width: origWidth, height: origHeight },
               newSize: blob.size,
@@ -139,18 +172,19 @@ export const processSingleImage = async (
               downloadUrl,
               format: settings.format,
               savingsPercentage: savings,
+              success: true,
             });
           },
           mimeType,
           qualityFraction
         );
-      } catch (err) {
-        reject(err);
+      } catch (err: any) {
+        reject(new Error(err?.message || `Processing failed for ${item.name}`));
       }
     };
 
     img.onerror = () => {
-      reject(new Error("Failed to load source image file"));
+      reject(new Error(`Could not load source file "${item.name}". File may be corrupted or unsupported.`));
     };
 
     img.src = item.previewUrl;
