@@ -20,6 +20,7 @@ import {
   XCircle,
   AlertTriangle,
   Loader2,
+  FolderDown,
   FileArchive
 } from "lucide-react";
 import { showSuccess, showError } from "@/utils/toast";
@@ -63,13 +64,43 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
     ? Math.round((totalSavedBytes / totalOriginalBytes) * 100) 
     : 0;
 
-  // Single batch operation bundling all files directly into the root of a ZIP
+  // Single batch operation saving directly to chosen directory handle with ZIP fallback
   const handleSaveToProcessedFolder = async () => {
     if (successfulResults.length === 0) return;
     setIsSavingFolder(true);
-    setSaveProgressText("Creating ZIP archive...");
 
     try {
+      // 1. Try native File System Access API directory picker
+      if ("showDirectoryPicker" in window) {
+        try {
+          setSaveProgressText("Select destination folder...");
+          const dirHandle = await (window as any).showDirectoryPicker({
+            mode: "readwrite",
+          });
+
+          const total = successfulResults.length;
+          for (let i = 0; i < total; i++) {
+            const item = successfulResults[i];
+            const fileName = sanitizeFilename(item.outputName) || `processed_image_${i + 1}.${item.format}`;
+            setSaveProgressText(`Saving file ${i + 1} of ${total}: ${fileName}`);
+
+            const fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
+            const writable = await fileHandle.createWritable();
+            await writable.write(item.blob);
+            await writable.close();
+          }
+
+          showSuccess(`Saved ${total} file(s) directly to your folder!`);
+          setIsSavingFolder(false);
+          setSaveProgressText("");
+          return;
+        } catch (dirErr: any) {
+          console.warn("showDirectoryPicker cancelled or failed, falling back to ZIP:", dirErr);
+        }
+      }
+
+      // 2. Fallback: Compress files into a ZIP archive
+      setSaveProgressText("Preparing ZIP archive...");
       const zip = new JSZip();
 
       const total = successfulResults.length;
@@ -77,8 +108,6 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
         const item = successfulResults[i];
         const fileName = sanitizeFilename(item.outputName) || `processed_image_${i + 1}.${item.format}`;
         setSaveProgressText(`Adding file ${i + 1} of ${total}: ${fileName}`);
-
-        // Flat ZIP structure: add file directly on zip root
         zip.file(fileName, item.blob);
       }
 
@@ -90,21 +119,45 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
         }
       );
 
-      setSaveProgressText("Starting download...");
-      const downloadUrl = URL.createObjectURL(zipBlob);
-      const a = document.createElement("a");
-      a.href = downloadUrl;
-      a.download = "processed_images.zip";
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+      // 3. Fallback Save Picker for the ZIP file
+      let zipSaved = false;
+      if ("showSaveFilePicker" in window) {
+        try {
+          const fileHandle = await (window as any).showSaveFilePicker({
+            suggestedName: "processed_images.zip",
+            types: [
+              {
+                description: "ZIP Archive",
+                accept: { "application/zip": [".zip"] },
+              },
+            ],
+          });
+          const writable = await fileHandle.createWritable();
+          await writable.write(zipBlob);
+          await writable.close();
+          zipSaved = true;
+        } catch (savePickerErr) {
+          console.warn("showSaveFilePicker cancelled or failed, using standard download trigger", savePickerErr);
+        }
+      }
 
-      setTimeout(() => URL.revokeObjectURL(downloadUrl), 5000);
+      // 4. Fallback anchor tag download
+      if (!zipSaved) {
+        setSaveProgressText("Starting download...");
+        const downloadUrl = URL.createObjectURL(zipBlob);
+        const a = document.createElement("a");
+        a.href = downloadUrl;
+        a.download = "processed_images.zip";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(downloadUrl), 5000);
+      }
 
-      showSuccess(`Downloaded ${total} file(s) in processed_images.zip!`);
+      showSuccess(`Downloaded ${total} file(s) as ZIP archive!`);
     } catch (err: any) {
-      console.error("ZIP creation error:", err);
-      showError("Failed to create ZIP archive.");
+      console.error("Folder save error:", err);
+      showError("Failed to save processed files.");
     } finally {
       setIsSavingFolder(false);
       setSaveProgressText("");
@@ -286,12 +339,12 @@ export const ProcessingModal: React.FC<ProcessingModalProps> = ({
               {isSavingFolder ? (
                 <>
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Creating ZIP...
+                  Saving Files...
                 </>
               ) : (
                 <>
-                  <FileArchive className="w-4 h-4 mr-2" />
-                  Save Processed ZIP ({successfulResults.length})
+                  <FolderDown className="w-4 h-4 mr-2" />
+                  Save to "Processed" Folder ({successfulResults.length})
                 </>
               )}
             </Button>
