@@ -39,59 +39,112 @@ export const loadImageMetadata = (fileItem: FileItem): Promise<{ width: number; 
   });
 };
 
+export interface DrawLayout {
+  canvasWidth: number;
+  canvasHeight: number;
+  srcX: number;
+  srcY: number;
+  srcW: number;
+  srcH: number;
+  destX: number;
+  destY: number;
+  destW: number;
+  destH: number;
+}
+
 /**
- * Calculates exact target dimensions based on mode rules:
- * - Resize mode: Preserves aspect ratio, never crops, never distorts, never enlarges smaller images.
- * - Fit mode: Fits inside target box preserving aspect ratio.
- * - Crop mode: Crops center to fill target box.
+ * Calculates canvas dimensions and source/destination draw coordinates:
+ * - 'resize': Preserves ratio within max bounds. Never crops, never adds background, never enlarges smaller images.
+ * - 'crop_out': Exact target canvas. Scales proportionally to fit entire image, places centered, fills background.
+ * - 'crop_in': Exact target canvas. Scales proportionally to fill target completely, center-crops excess.
  */
-export const calculateTargetDimensions = (
+export const calculateDrawLayout = (
   origWidth: number,
   origHeight: number,
   targetWidth: number,
   targetHeight: number,
   mode: ResizeMode
-): { width: number; height: number; cropX: number; cropY: number; cropW: number; cropH: number } => {
-  let w = origWidth;
-  let h = origHeight;
-  let cropX = 0;
-  let cropY = 0;
-  let cropW = origWidth;
-  let cropH = origHeight;
-
+): DrawLayout => {
   if (mode === 'resize') {
-    // Only shrink if image exceeds target maximum width OR maximum height.
-    // Never enlarge an image that is already smaller than requested max dimensions.
+    let finalW = origWidth;
+    let finalH = origHeight;
+
     if (origWidth > targetWidth || origHeight > targetHeight) {
       const ratio = Math.min(targetWidth / origWidth, targetHeight / origHeight);
-      w = Math.round(origWidth * ratio);
-      h = Math.round(origHeight * ratio);
-    } else {
-      w = origWidth;
-      h = origHeight;
+      finalW = Math.round(origWidth * ratio);
+      finalH = Math.round(origHeight * ratio);
     }
-  } else if (mode === 'fit') {
-    const ratio = Math.min(targetWidth / origWidth, targetHeight / origHeight);
-    w = Math.round(origWidth * ratio);
-    h = Math.round(origHeight * ratio);
-  } else if (mode === 'crop') {
-    w = targetWidth;
-    h = targetHeight;
-    const targetAspect = targetWidth / targetHeight;
-    const origAspect = origWidth / origHeight;
 
-    if (origAspect > targetAspect) {
-      cropH = origHeight;
-      cropW = Math.round(origHeight * targetAspect);
-      cropX = Math.round((origWidth - cropW) / 2);
-    } else {
-      cropW = origWidth;
-      cropH = Math.round(origWidth / targetAspect);
-      cropY = Math.round((origHeight - cropH) / 2);
-    }
+    return {
+      canvasWidth: finalW,
+      canvasHeight: finalH,
+      srcX: 0,
+      srcY: 0,
+      srcW: origWidth,
+      srcH: origHeight,
+      destX: 0,
+      destY: 0,
+      destW: finalW,
+      destH: finalH,
+    };
   }
 
-  return { width: w, height: h, cropX, cropY, cropW, cropH };
+  if (mode === 'crop_out') {
+    // Fits entire image proportionally within target dimensions, then centers on exact target canvas
+    const scale = Math.min(targetWidth / origWidth, targetHeight / origHeight);
+    const destW = Math.round(origWidth * scale);
+    const destH = Math.round(origHeight * scale);
+    const destX = Math.round((targetWidth - destW) / 2);
+    const destY = Math.round((targetHeight - destH) / 2);
+
+    return {
+      canvasWidth: targetWidth,
+      canvasHeight: targetHeight,
+      srcX: 0,
+      srcY: 0,
+      srcW: origWidth,
+      srcH: origHeight,
+      destX,
+      destY,
+      destW,
+      destH,
+    };
+  }
+
+  // mode === 'crop_in'
+  // Scales proportionally to completely fill target dimensions, then center-crops excess source content
+  const targetAspect = targetWidth / targetHeight;
+  const origAspect = origWidth / origHeight;
+
+  let srcW = origWidth;
+  let srcH = origHeight;
+  let srcX = 0;
+  let srcY = 0;
+
+  if (origAspect > targetAspect) {
+    // Source is wider than target aspect -> crop left and right
+    srcH = origHeight;
+    srcW = Math.round(origHeight * targetAspect);
+    srcX = Math.round((origWidth - srcW) / 2);
+  } else {
+    // Source is taller than target aspect -> crop top and bottom
+    srcW = origWidth;
+    srcH = Math.round(origWidth / targetAspect);
+    srcY = Math.round((origHeight - srcH) / 2);
+  }
+
+  return {
+    canvasWidth: targetWidth,
+    canvasHeight: targetHeight,
+    srcX,
+    srcY,
+    srcW,
+    srcH,
+    destX: 0,
+    destY: 0,
+    destW: targetWidth,
+    destH: targetHeight,
+  };
 };
 
 export const processSingleImage = async (
@@ -111,7 +164,7 @@ export const processSingleImage = async (
           throw new Error("Invalid image dimensions (0x0)");
         }
 
-        const { width, height, cropX, cropY, cropW, cropH } = calculateTargetDimensions(
+        const layout = calculateDrawLayout(
           origWidth,
           origHeight,
           settings.width,
@@ -120,22 +173,36 @@ export const processSingleImage = async (
         );
 
         const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
+        canvas.width = layout.canvasWidth;
+        canvas.height = layout.canvasHeight;
 
         const ctx = canvas.getContext("2d");
         if (!ctx) {
           throw new Error("Could not initialize 2D canvas context");
         }
 
-        if (settings.format === "jpeg") {
+        // Fill background color if Crop Out or JPEG export
+        if (settings.mode === "crop_out") {
+          ctx.fillStyle = settings.backgroundColor || "#FFFFFF";
+          ctx.fillRect(0, 0, layout.canvasWidth, layout.canvasHeight);
+        } else if (settings.format === "jpeg") {
           ctx.fillStyle = "#FFFFFF";
-          ctx.fillRect(0, 0, width, height);
+          ctx.fillRect(0, 0, layout.canvasWidth, layout.canvasHeight);
         }
 
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = "high";
-        ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, width, height);
+        ctx.drawImage(
+          img,
+          layout.srcX,
+          layout.srcY,
+          layout.srcW,
+          layout.srcH,
+          layout.destX,
+          layout.destY,
+          layout.destW,
+          layout.destH
+        );
 
         const mimeType = settings.format === "webp" 
           ? "image/webp" 
@@ -177,14 +244,13 @@ export const processSingleImage = async (
             if (currentBlob.size <= maxBytes) {
               bestBlob = currentBlob;
               bestQ = midQ;
-              minQ = midQ; // try higher quality
+              minQ = midQ;
             } else {
-              maxQ = midQ; // file too big, lower quality
+              maxQ = midQ;
             }
           }
 
           if (!bestBlob) {
-            // Lowest quality still exceeds limit
             bestBlob = await renderAtQuality(0.05);
             bestQ = 0.05;
             warningMessage = `File size (${formatBytes(bestBlob.size)}) slightly exceeds target (${settings.maxFileSizeKB} KB) even at maximum compression.`;
@@ -195,7 +261,6 @@ export const processSingleImage = async (
           finalBlob = bestBlob;
           selectedQuality = Math.round(bestQ * 100);
         } else {
-          // Normal quality export
           finalBlob = await renderAtQuality(selectedQuality / 100);
         }
 
@@ -209,7 +274,7 @@ export const processSingleImage = async (
           originalSize: item.size,
           originalDimensions: { width: origWidth, height: origHeight },
           newSize: finalBlob.size,
-          newDimensions: { width, height },
+          newDimensions: { width: layout.canvasWidth, height: layout.canvasHeight },
           blob: finalBlob,
           downloadUrl,
           format: settings.format,

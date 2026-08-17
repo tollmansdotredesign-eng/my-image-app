@@ -1,12 +1,12 @@
 import { ImagePreset } from "@/types/image";
 
-const PRESETS_STORAGE_KEY = "image_processor_presets_v2";
+const PRESETS_STORAGE_KEY = "image_processor_presets_v3";
 
 export const INITIAL_PRESETS: ImagePreset[] = [
   {
     id: "website",
     name: "Website",
-    description: "Ideal for online storefronts and hero product banners.",
+    description: "Ideal for online storefronts and hero banners.",
     maxWidth: 1920,
     maxHeight: 1920,
     mode: "resize",
@@ -22,7 +22,7 @@ export const INITIAL_PRESETS: ImagePreset[] = [
   {
     id: "presentation",
     name: "Presentation",
-    description: "Optimized for interior design slide decks and PDF proposals.",
+    description: "Optimized for slides, decks, and PDF proposals.",
     maxWidth: 2560,
     maxHeight: 1440,
     mode: "resize",
@@ -36,7 +36,7 @@ export const INITIAL_PRESETS: ImagePreset[] = [
   {
     id: "catalog",
     name: "Catalog",
-    description: "High detail for print-ready product catalogs & lookbooks.",
+    description: "High detail for print-ready catalogs & lookbooks.",
     maxWidth: 2400,
     maxHeight: 2400,
     mode: "resize",
@@ -49,11 +49,12 @@ export const INITIAL_PRESETS: ImagePreset[] = [
   },
   {
     id: "square",
-    name: "1000 × 1000",
-    description: "Standard square aspect fit for e-commerce grid views.",
+    name: "1000 × 1000 Square",
+    description: "Square canvas with background fill to prevent cropping.",
     maxWidth: 1000,
     maxHeight: 1000,
-    mode: "fit",
+    mode: "crop_out",
+    backgroundColor: "#FFFFFF",
     format: "jpeg",
     qualityMode: "auto",
     quality: 85,

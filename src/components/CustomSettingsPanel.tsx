@@ -5,7 +5,6 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { ShieldCheck } from "lucide-react";
 
 interface CustomSettingsPanelProps {
   settings: ProcessingSettings;
@@ -26,15 +25,83 @@ export const CustomSettingsPanel: React.FC<CustomSettingsPanelProps> = ({
 
   return (
     <div className="bg-white rounded-xl border border-slate-200/80 p-3.5 space-y-3 text-xs">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {/* Maximum Dimensions */}
-        <div className="space-y-2">
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+        {/* Target Dimensions */}
+        <div className="md:col-span-3 space-y-2">
           <Label className="text-[11px] font-semibold text-slate-800 uppercase tracking-wider">
             Target Dimensions
           </Label>
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <span className="text-[10px] text-slate-500 mb-0.5 block">Max Width (px)</span>
+              <span className="text-[10px] text-slate-500 mb-0.5 block">Width (px)</span>
+              <Input
+                type="number"
+                value={settings.width}
+                onChange={(e) => handleWidthChange(parseInt(e.target.value) || 0)}
+                className="h-8 font<dyad-write path="src/components/CustomSettingsPanel.tsx" description="Update CustomSettingsPanel with the 3 resizing methods and descriptions">
+import React from "react";
+import { ProcessingSettings, ResizeMode, OutputFormat } from "@/types/image";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+
+interface CustomSettingsPanelProps {
+  settings: ProcessingSettings;
+  onChange: (settings: ProcessingSettings) => void;
+}
+
+export const CustomSettingsPanel: React.FC<CustomSettingsPanelProps> = ({
+  settings,
+  onChange,
+}) => {
+  const handleWidthChange = (val: number) => {
+    onChange({ ...settings, width: Math.max(10, val) });
+  };
+
+  const handleHeightChange = (val: number) => {
+    onChange({ ...settings, height: Math.max(10, val) });
+  };
+
+  return (
+    <div className="bg-white<dyad-write path="src/components/CustomSettingsPanel.tsx" description="Update CustomSettingsPanel with the 3 resizing methods (Resize, Crop Out, Crop In) and descriptions">
+import React from "react";
+import { ProcessingSettings, ResizeMode, OutputFormat } from "@/types/image";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+
+interface CustomSettingsPanelProps {
+  settings: ProcessingSettings;
+  onChange: (settings: ProcessingSettings) => void;
+}
+
+export const CustomSettingsPanel: React.FC<CustomSettingsPanelProps> = ({
+  settings,
+  onChange,
+}) => {
+  const handleWidthChange = (val: number) => {
+    onChange({ ...settings, width: Math.max(10, val) });
+  };
+
+  const handleHeightChange = (val: number) => {
+    onChange({ ...settings, height: Math.max(10, val) });
+  };
+
+  return (
+    <div className="bg-white rounded-xl border border-slate-200/80 p-3.5 space-y-3 text-xs">
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+        {/* Target Dimensions */}
+        <div className="md:col-span-3 space-y-2">
+          <Label className="text-[11px] font-semibold text-slate-800 uppercase tracking-wider">
+            Target Dimensions
+          </Label>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <span className="text-[10px] text-slate-500 mb-0.5 block">Width (px)</span>
               <Input
                 type="number"
                 value={settings.width}
@@ -43,7 +110,7 @@ export const CustomSettingsPanel: React.FC<CustomSettingsPanelProps> = ({
               />
             </div>
             <div>
-              <span className="text-[10px] text-slate-500 mb-0.5 block">Max Height (px)</span>
+              <span className="text-[10px] text-slate-500 mb-0.5 block">Height (px)</span>
               <Input
                 type="number"
                 value={settings.height}
@@ -52,45 +119,84 @@ export const CustomSettingsPanel: React.FC<CustomSettingsPanelProps> = ({
               />
             </div>
           </div>
-          <p className="text-[10px] text-slate-500 flex items-center space-x-1 pt-0.5">
-            <ShieldCheck className="w-3 h-3 text-emerald-600 shrink-0" />
-            <span>Smaller images won't be enlarged</span>
-          </p>
+
+          {settings.mode === 'crop_out' && (
+            <div className="pt-1.5 space-y-1">
+              <span className="text-[10px] text-slate-500 block">Background Color</span>
+              <div className="flex items-center space-x-2">
+                <input
+                  type="color"
+                  value={settings.backgroundColor || "#FFFFFF"}
+                  onChange={(e) => onChange({ ...settings, backgroundColor: e.target.value })}
+                  className="w-6 h-6 rounded border border-slate-300 p-0.5 cursor-pointer bg-transparent"
+                />
+                <Input
+                  value={settings.backgroundColor || "#FFFFFF"}
+                  onChange={(e) => onChange({ ...settings, backgroundColor: e.target.value })}
+                  className="h-7 text-[11px] font-mono uppercase"
+                  placeholder="#FFFFFF"
+                />
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Resize Mode */}
-        <div className="space-y-2">
+        {/* Resizing Method */}
+        <div className="md:col-span-6 space-y-1.5">
           <Label className="text-[11px] font-semibold text-slate-800 uppercase tracking-wider">
-            Resize Mode
+            Resizing Method
           </Label>
           <RadioGroup
             value={settings.mode}
             onValueChange={(val: ResizeMode) => onChange({ ...settings, mode: val })}
-            className="space-y-1"
+            className="space-y-1.5"
           >
-            <div className="flex items-center space-x-2 bg-slate-50/70 px-2 py-1 rounded border border-slate-200/60">
-              <RadioGroupItem value="resize" id="mode-resize" />
-              <Label htmlFor="mode-resize" className="text-[11px] font-medium cursor-pointer flex-1">
-                Resize <span className="text-[10px] text-slate-500 font-normal">(Keep aspect ratio)</span>
-              </Label>
+            <div className={`p-2 rounded-lg border transition-all cursor-pointer ${
+              settings.mode === 'resize' ? 'bg-indigo-50/50 border-indigo-500 ring-1 ring-indigo-500/20' : 'bg-slate-50/60 border-slate-200/80 hover:bg-slate-100/60'
+            }`}>
+              <div className="flex items-center space-x-2">
+                <RadioGroupItem value="resize" id="mode-resize" />
+                <Label htmlFor="mode-resize" className="text-xs font-semibold cursor-pointer">
+                  Resize
+                </Label>
+              </div>
+              <p className="text-[10px] text-slate-500 mt-0.5 pl-6">
+                Resize while keeping the original aspect ratio.
+              </p>
             </div>
-            <div className="flex items-center space-x-2 bg-slate-50/70 px-2 py-1 rounded border border-slate-200/60">
-              <RadioGroupItem value="fit" id="mode-fit" />
-              <Label htmlFor="mode-fit" className="text-[11px] font-medium cursor-pointer flex-1">
-                Fit <span className="text-[10px] text-slate-500 font-normal">(Inside target box)</span>
-              </Label>
+
+            <div className={`p-2 rounded-lg border transition-all cursor-pointer ${
+              settings.mode === 'crop_out' ? 'bg-indigo-50/50 border-indigo-500 ring-1 ring-indigo-500/20' : 'bg-slate-50/60 border-slate-200/80 hover:bg-slate-100/60'
+            }`}>
+              <div className="flex items-center space-x-2">
+                <RadioGroupItem value="crop_out" id="mode-crop_out" />
+                <Label htmlFor="mode-crop_out" className="text-xs font-semibold cursor-pointer">
+                  Crop Out
+                </Label>
+              </div>
+              <p className="text-[10px] text-slate-500 mt-0.5 pl-6">
+                Resize to fit the entire image and fill the remaining space with a background.
+              </p>
             </div>
-            <div className="flex items-center space-x-2 bg-slate-50/70 px-2 py-1 rounded border border-slate-200/60">
-              <RadioGroupItem value="crop" id="mode-crop" />
-              <Label htmlFor="mode-crop" className="text-[11px] font-medium cursor-pointer flex-1">
-                Crop <span className="text-[10px] text-slate-500 font-normal">(Center crop)</span>
-              </Label>
+
+            <div className={`p-2 rounded-lg border transition-all cursor-pointer ${
+              settings.mode === 'crop_in' ? 'bg-indigo-50/50 border-indigo-500 ring-1 ring-indigo-500/20' : 'bg-slate-50/60 border-slate-200/80 hover:bg-slate-100/60'
+            }`}>
+              <div className="flex items-center space-x-2">
+                <RadioGroupItem value="crop_in" id="mode-crop_in" />
+                <Label htmlFor="mode-crop_in" className="text-xs font-semibold cursor-pointer">
+                  Crop In
+                </Label>
+              </div>
+              <p className="text-[10px] text-slate-500 mt-0.5 pl-6">
+                Resize to fill the target dimensions and crop the excess.
+              </p>
             </div>
           </RadioGroup>
         </div>
 
         {/* Output Format & Quality */}
-        <div className="space-y-2">
+        <div className="md:col-span-3 space-y-2">
           <div className="space-y-1">
             <Label className="text-[11px] font-semibold text-slate-800 uppercase tracking-wider">
               Output Format
@@ -99,7 +205,7 @@ export const CustomSettingsPanel: React.FC<CustomSettingsPanelProps> = ({
               value={settings.format}
               onValueChange={(val: OutputFormat) => onChange({ ...settings, format: val })}
             >
-              <SelectTrigger className="h-8 text-xs">
+              <SelectTrigger className="h-8 text-xs bg-white">
                 <SelectValue placeholder="Select format" />
               </SelectTrigger>
               <SelectContent>

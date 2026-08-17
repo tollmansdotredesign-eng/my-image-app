@@ -1,4 +1,4 @@
-export type ResizeMode = 'resize' | 'fit' | 'crop';
+export type ResizeMode = 'resize' | 'crop_out' | 'crop_in';
 
 export type OutputFormat = 'jpeg' | 'webp' | 'png';
 
@@ -13,6 +13,7 @@ export interface ImagePreset {
   maxWidth: number;
   maxHeight: number;
   mode: ResizeMode;
+  backgroundColor?: string; // Used when mode is 'crop_out'
   format: OutputFormat;
   qualityMode: QualityMode;
   quality: number; // 1 - 100 used when qualityMode === 'manual'
@@ -27,6 +28,7 @@ export interface ProcessingSettings {
   mode: ResizeMode;
   width: number;
   height: number;
+  backgroundColor?: string;
   format: OutputFormat;
   qualityMode: QualityMode;
   quality: number; // 1 - 100
