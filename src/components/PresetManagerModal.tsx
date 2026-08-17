@@ -14,7 +14,6 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Slider } from "@/components/ui/slider";
-import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import {
   Plus,
@@ -24,9 +23,7 @@ import {
   Check,
   Star,
   Settings2,
-  ArrowLeft,
-  Sparkles,
-  Sliders
+  ArrowLeft
 } from "lucide-react";
 import { showSuccess, showError } from "@/utils/toast";
 
@@ -37,6 +34,18 @@ interface PresetManagerModalProps {
   onSavePresets: (updatedPresets: ImagePreset[]) => void;
   onSelectPreset: (presetId: string) => void;
 }
+
+const getModeLabel = (mode: ResizeMode): string => {
+  switch (mode) {
+    case "crop_out":
+      return "Crop Out";
+    case "crop_in":
+      return "Crop In";
+    case "resize":
+    default:
+      return "Resize";
+  }
+};
 
 export const PresetManagerModal: React.FC<PresetManagerModalProps> = ({
   isOpen,
@@ -54,6 +63,7 @@ export const PresetManagerModal: React.FC<PresetManagerModalProps> = ({
   const [maxWidth, setMaxWidth] = useState(1920);
   const [maxHeight, setMaxHeight] = useState(1080);
   const [mode, setMode] = useState<ResizeMode>("resize");
+  const [backgroundColor, setBackgroundColor] = useState("#FFFFFF");
   const [format, setFormat] = useState<OutputFormat>("jpeg");
   const [qualityMode, setQualityMode] = useState<QualityMode>("auto");
   const [quality, setQuality] = useState(85);
@@ -69,6 +79,7 @@ export const PresetManagerModal: React.FC<PresetManagerModalProps> = ({
       maxWidth: 1920,
       maxHeight: 1080,
       mode: "resize",
+      backgroundColor: "#FFFFFF",
       format: "jpeg",
       qualityMode: "auto",
       quality: 85,
@@ -87,6 +98,7 @@ export const PresetManagerModal: React.FC<PresetManagerModalProps> = ({
     setMaxWidth(preset.maxWidth);
     setMaxHeight(preset.maxHeight);
     setMode(preset.mode);
+    setBackgroundColor(preset.backgroundColor || "#FFFFFF");
     setFormat(preset.format);
     setQualityMode(preset.qualityMode || "auto");
     setQuality(preset.quality || 85);
@@ -118,6 +130,7 @@ export const PresetManagerModal: React.FC<PresetManagerModalProps> = ({
       maxWidth: Math.max(10, maxWidth),
       maxHeight: Math.max(10, maxHeight),
       mode,
+      backgroundColor: mode === "crop_out" ? backgroundColor : undefined,
       format,
       qualityMode,
       quality,
@@ -160,7 +173,6 @@ export const PresetManagerModal: React.FC<PresetManagerModalProps> = ({
       return;
     }
     const updated = presets.filter((p) => p.id !== presetId);
-    // If deleted default, make first remaining default
     if (!updated.some((p) => p.isDefault) && updated.length > 0) {
       updated[0].isDefault = true;
     }
@@ -191,8 +203,8 @@ export const PresetManagerModal: React.FC<PresetManagerModalProps> = ({
               </DialogTitle>
               <DialogDescription className="text-xs text-slate-500 mt-0.5">
                 {editingPreset
-                  ? "Configure custom dimension bounds, output format, compression and file size target."
-                  : "Create, modify, duplicate or delete your image processing presets."}
+                  ? "Configure target dimensions, resizing method, output format, compression, and file size."
+                  : "Create, modify, duplicate, or delete your image resizing presets."}
               </DialogDescription>
             </div>
 
@@ -281,10 +293,10 @@ export const PresetManagerModal: React.FC<PresetManagerModalProps> = ({
                   {/* Summary Footer Specs */}
                   <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-600 flex items-center justify-between font-mono bg-slate-50/70 p-2 rounded-lg">
                     <div>
-                      Max: <strong>{preset.maxWidth}×{preset.maxHeight}</strong>
+                      Target: <strong>{preset.maxWidth}×{preset.maxHeight}</strong>
                     </div>
-                    <div className="uppercase">
-                      {preset.mode} • {preset.format}
+                    <div>
+                      {getModeLabel(preset.mode)} • <span className="uppercase">{preset.format}</span>
                     </div>
                     <div>
                       {preset.maxFileSizeEnabled
@@ -320,7 +332,7 @@ export const PresetManagerModal: React.FC<PresetManagerModalProps> = ({
                 <Input
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="e.g., Used for product catalog grid uploads"
+                  placeholder="e.g., Used for catalog square uploads"
                   className="h-9 text-xs"
                 />
               </div>
@@ -329,11 +341,11 @@ export const PresetManagerModal: React.FC<PresetManagerModalProps> = ({
             {/* Target Dimensions */}
             <div className="bg-slate-50/80 rounded-xl p-4 border border-slate-200/80 space-y-3">
               <Label className="text-xs font-semibold text-slate-900 uppercase tracking-wider block">
-                Maximum Dimensions
+                Target Dimensions
               </Label>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <span className="text-[11px] text-slate-500 mb-1 block">Maximum Width (px)</span>
+                  <span className="text-[11px] text-slate-500 mb-1 block">Width (px)</span>
                   <Input
                     type="number"
                     value={maxWidth}
@@ -342,7 +354,7 @@ export const PresetManagerModal: React.FC<PresetManagerModalProps> = ({
                   />
                 </div>
                 <div>
-                  <span className="text-[11px] text-slate-500 mb-1 block">Maximum Height (px)</span>
+                  <span className="text-[11px] text-slate-500 mb-1 block">Height (px)</span>
                   <Input
                     type="number"
                     value={maxHeight}
@@ -353,10 +365,10 @@ export const PresetManagerModal: React.FC<PresetManagerModalProps> = ({
               </div>
             </div>
 
-            {/* Resize Mode */}
+            {/* Resizing Method */}
             <div className="space-y-2">
               <Label className="text-xs font-semibold text-slate-900 uppercase tracking-wider block">
-                Resize Mode
+                Resizing Method
               </Label>
               <RadioGroup
                 value={mode}
@@ -373,38 +385,56 @@ export const PresetManagerModal: React.FC<PresetManagerModalProps> = ({
                     </Label>
                   </div>
                   <p className="text-[11px] text-slate-500 mt-1 pl-6">
-                    Reduces dimensions maintaining aspect ratio. Never crops or distorts. Never enlarges smaller images.
+                    Resize while keeping the original aspect ratio.
                   </p>
                 </div>
 
                 <div className={`p-3 rounded-xl border cursor-pointer transition-all ${
-                  mode === 'fit' ? 'bg-indigo-50/60 border-indigo-500 ring-2 ring-indigo-500/10' : 'bg-white border-slate-200'
+                  mode === 'crop_out' ? 'bg-indigo-50/60 border-indigo-500 ring-2 ring-indigo-500/10' : 'bg-white border-slate-200'
                 }`}>
                   <div className="flex items-center space-x-2">
-                    <RadioGroupItem value="fit" id="edit-mode-fit" />
-                    <Label htmlFor="edit-mode-fit" className="font-semibold text-xs cursor-pointer">
-                      Fit
+                    <RadioGroupItem value="crop_out" id="edit-mode-crop_out" />
+                    <Label htmlFor="edit-mode-crop_out" className="font-semibold text-xs cursor-pointer">
+                      Crop Out
                     </Label>
                   </div>
                   <p className="text-[11px] text-slate-500 mt-1 pl-6">
-                    Fits the complete image inside target box preserving original aspect ratio.
+                    Resize to fit the entire image and fill the remaining space with a background.
                   </p>
                 </div>
 
                 <div className={`p-3 rounded-xl border cursor-pointer transition-all ${
-                  mode === 'crop' ? 'bg-indigo-50/60 border-indigo-500 ring-2 ring-indigo-500/10' : 'bg-white border-slate-200'
+                  mode === 'crop_in' ? 'bg-indigo-50/60 border-indigo-500 ring-2 ring-indigo-500/10' : 'bg-white border-slate-200'
                 }`}>
                   <div className="flex items-center space-x-2">
-                    <RadioGroupItem value="crop" id="edit-mode-crop" />
-                    <Label htmlFor="edit-mode-crop" className="font-semibold text-xs cursor-pointer">
-                      Crop
+                    <RadioGroupItem value="crop_in" id="edit-mode-crop_in" />
+                    <Label htmlFor="edit-mode-crop_in" className="font-semibold text-xs cursor-pointer">
+                      Crop In
                     </Label>
                   </div>
                   <p className="text-[11px] text-slate-500 mt-1 pl-6">
-                    Fills target dimensions by center-cropping excess area.
+                    Resize to fill the target dimensions and crop the excess.
                   </p>
                 </div>
               </RadioGroup>
+
+              {mode === 'crop_out' && (
+                <div className="pt-2 flex items-center space-x-3 bg-slate-50 p-3 rounded-xl border border-slate-200/80">
+                  <span className="text-xs font-medium text-slate-700">Background Color:</span>
+                  <input
+                    type="color"
+                    value={backgroundColor}
+                    onChange={(e) => setBackgroundColor(e.target.value)}
+                    className="w-7 h-7 rounded border border-slate-300 p-0.5 cursor-pointer bg-transparent"
+                  />
+                  <Input
+                    value={backgroundColor}
+                    onChange={(e) => setBackgroundColor(e.target.value)}
+                    className="h-8 w-28 text-xs font-mono uppercase bg-white"
+                    placeholder="#FFFFFF"
+                  />
+                </div>
+              )}
             </div>
 
             {/* Output Format & Quality Mode */}
@@ -418,7 +448,7 @@ export const PresetManagerModal: React.FC<PresetManagerModalProps> = ({
                     <SelectValue placeholder="Select format" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="jpeg" className="text-xs">JPG (.jpg) — Standard</SelectItem>
+                    <SelectItem value="jpeg" className="text-xs">JPEG (.jpg) — Standard</SelectItem>
                     <SelectItem value="webp" className="text-xs">WebP (.webp) — Web optimized</SelectItem>
                     <SelectItem value="png" className="text-xs">PNG (.png) — Lossless</SelectItem>
                   </SelectContent>
